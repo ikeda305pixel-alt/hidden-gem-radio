@@ -810,13 +810,30 @@ class ContextualBanditRecommender:
         used_track_ids: set[str] = set()
         used_artists: set[str] = set(recent_set)
         used_batch_seeds: set[str] = set()
+        batch_seed_counts: dict[str, int] = {}
+        last_seed: str = recent_seed_list[0] if recent_seed_list else ""
+
+        available_seeds = {
+            normalize_artist(c.track.seed_artist or "")
+            for c, _ in scored
+            if normalize_artist(c.track.seed_artist or "")
+        }
+        max_per_seed_in_batch = (
+            max(1, math.ceil(limit / float(len(available_seeds))))
+            if len(available_seeds) >= 2
+            else limit
+        )
 
         def _pick_from(
             pool: list[tuple[RankedCandidate, float]],
             *,
             allow_recent_artist: bool,
             prefer_distinct_seed: bool = False,
+            avoid_last_seed: bool = False,
+            enforce_seed_cap: bool = False,
         ) -> RankedCandidate | None:
+            best_cand: RankedCandidate | None = None
+            best_seed_count: int | None = None
             for cand, _cross in pool:
                 if cand.track.track_id in used_track_ids:
                     continue
@@ -826,12 +843,29 @@ class ContextualBanditRecommender:
                 s_norm = normalize_artist(cand.track.seed_artist or "")
                 if prefer_distinct_seed and s_norm and (s_norm in used_batch_seeds or s_norm in recent_seed_set):
                     continue
-                used_track_ids.add(cand.track.track_id)
-                used_artists.add(a_norm)
-                if s_norm:
-                    used_batch_seeds.add(s_norm)
-                return cand
-            return None
+                if avoid_last_seed and s_norm and last_seed and s_norm == last_seed:
+                    continue
+                s_count = batch_seed_counts.get(s_norm, 0) if s_norm else 0
+                if enforce_seed_cap and s_norm and s_count >= max_per_seed_in_batch:
+                    continue
+                if enforce_seed_cap and s_norm:
+                    if best_seed_count is None or s_count < best_seed_count:
+                        best_cand = cand
+                        best_seed_count = s_count
+                        if s_count == 0:
+                            break
+                    continue
+                best_cand = cand
+                break
+            if best_cand is None:
+                return None
+            used_track_ids.add(best_cand.track.track_id)
+            used_artists.add(normalize_artist(best_cand.track.artist))
+            s_norm = normalize_artist(best_cand.track.seed_artist or "")
+            if s_norm:
+                used_batch_seeds.add(s_norm)
+                batch_seed_counts[s_norm] = batch_seed_counts.get(s_norm, 0) + 1
+            return best_cand
 
         # Reserve 30-40% forced Explore slots per batch (e.g. 1/3=33%, 2/5=40%, 4/10=40%)
         explore_slots: set[int] = set()
@@ -848,9 +882,33 @@ class ContextualBanditRecommender:
             primary_pool = explore_pool if is_explore_slot else exploit_pool
             secondary_pool = exploit_pool if is_explore_slot else explore_pool
 
-            chosen = _pick_from(primary_pool, allow_recent_artist=False, prefer_distinct_seed=True)
+            chosen = _pick_from(
+                primary_pool,
+                allow_recent_artist=False,
+                prefer_distinct_seed=True,
+                avoid_last_seed=True,
+            )
             if chosen is None:
-                chosen = _pick_from(primary_pool, allow_recent_artist=False, prefer_distinct_seed=False)
+                chosen = _pick_from(
+                    primary_pool,
+                    allow_recent_artist=False,
+                    prefer_distinct_seed=False,
+                    avoid_last_seed=True,
+                    enforce_seed_cap=True,
+                )
+            if chosen is None:
+                chosen = _pick_from(
+                    primary_pool,
+                    allow_recent_artist=False,
+                    prefer_distinct_seed=False,
+                    avoid_last_seed=True,
+                )
+            if chosen is None:
+                chosen = _pick_from(
+                    primary_pool,
+                    allow_recent_artist=False,
+                    prefer_distinct_seed=False,
+                )
             if chosen is None:
                 chosen = _pick_from(secondary_pool, allow_recent_artist=False, prefer_distinct_seed=False)
             if chosen is None:
@@ -860,6 +918,11 @@ class ContextualBanditRecommender:
                 break
             if is_explore_slot:
                 chosen.mode = "探索"
+            elif explore_slots and (has_theory_station or has_calibrated):
+                chosen.mode = "活用"
+            chosen_seed = normalize_artist(chosen.track.seed_artist or "")
+            if chosen_seed:
+                last_seed = chosen_seed
             selected.append(chosen)
 
         return selected[:limit]
