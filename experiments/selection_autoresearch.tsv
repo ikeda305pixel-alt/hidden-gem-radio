@@ -1,0 +1,2 @@
+run_id	timestamp	commit	selection_score	holdout_score	delta	noise_f1	ndcg5	routing_f1	diversity	credit_f1	gates_ok	status	hypothesis
+run_0	2026-11-29T04:54:22Z	4320f22	0.710528	0.637351	+0.000000	0.470588	1.000000	0.766071	0.548333	0.800000	True	baseline	Initial baseline on main (immutable harness locked)
