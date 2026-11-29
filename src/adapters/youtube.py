@@ -23,14 +23,56 @@ from src.models import (
     normalize_text,
 )
 
+_JP_ROMANIZED_IDOL_GROUPS = frozenset(
+    {
+        "snow man",
+        "sixtones",
+        "niziu",
+        "be first",
+        "befirst",
+        "jo1",
+        "ini",
+        "fruits zipper",
+        "number i",
+        "number_i",
+        "king prince",
+        "king and prince",
+        "arashi",
+        "nogizaka46",
+        "sakurazaka46",
+        "hinatazaka46",
+        "akb48",
+        "naniwa danshi",
+        "travis japan",
+        "hey say jump",
+        "timelesz",
+        "sexy zone",
+        "me i",
+        "cutie street",
+        "candy tune",
+        "sweet steady",
+        "the rampage",
+        "generations",
+        "fantastics",
+        "ballistik boyz",
+        "da ice",
+        "mazzel",
+        "dxteen",
+        "is sue",
+        "chotokkyu",
+        "bullet train",
+        "more star",
+    }
+)
+
 
 def _item_has_japanese_metadata(item: dict[str, Any], *, extra_texts: list[str] | None = None) -> bool:
-    """Return True if any metadata field on a raw ytmusicapi track/video item contains Japanese characters."""
+    """Return True if any metadata field on a raw ytmusicapi track/video item contains Japanese script or JP idol/pop group."""
     album_obj = item.get("album")
     album_name = str(album_obj.get("name") or "") if isinstance(album_obj, dict) else str(album_obj or "")
     artists = item.get("artists") or []
     artist_names = [str(a.get("name") or "") for a in artists if isinstance(a, dict) and a.get("name")]
-    return has_japanese_metadata(
+    if has_japanese_metadata(
         title=str(item.get("title") or ""),
         raw_title=str(item.get("raw_title") or ""),
         artist=str(item.get("artist") or ""),
@@ -39,7 +81,13 @@ def _item_has_japanese_metadata(item: dict[str, Any], *, extra_texts: list[str] 
         description=str(item.get("description") or ""),
         album=album_name,
         extra_texts=[*artist_names, *(extra_texts or [])],
-    )
+    ):
+        return True
+    for raw_name in [*artist_names, str(item.get("artist") or ""), str(item.get("channel") or item.get("author") or "")]:
+        norm = normalize_text(raw_name)
+        if norm and (norm in _JP_ROMANIZED_IDOL_GROUPS or norm.replace(" ", "") in _JP_ROMANIZED_IDOL_GROUPS):
+            return True
+    return False
 
 logger = logging.getLogger(__name__)
 
@@ -80,12 +128,13 @@ _ALLOWED_OFFICIAL_VIDEO_TYPES = frozenset(
 )
 _SLOP_TITLE_RE = re.compile(
     r"(?:\b(?:ai\s*generated|suno|udio|type\s*beat|free\s*beat|1\s*hour|slowed|reverb|"
-    r"nightcore|sped\s*up|spedup|karaoke|cover|off\s*vocal|full\s*album|loop\s*1h|8d\s*audio|"
+    r"nightcore|sped[\s\-]*up|speed[\s\-]*up|karaoke|cover|off\s*vocal|full\s*album|loop\s*1h|8d\s*audio|"
+    r"fingerstyle|tribute|unplugged|mashup|bootleg|music\s*box|orgel|lullaby|"
     r"piano\s*(?:ver\.?|version|cover|arr(?:angement)?)|"
     r"acoustic\s*(?:ver\.?|version|cover|session)|"
     r"live\s+(?:at|from|in|ver\.?|version|session|performance|concert))\b|"
     r"[\(\[\-–—]\s*(?:live|concert|acoustic|piano|instrumental|cover|karaoke|off\s*vocal)\b|"
-    r"(?:歌ってみた|弾いてみた|カバー|カラオケ|オフボーカル|"
+    r"(?:歌ってみた|弾いてみた|弾き語り|カバー|カラオケ|オフボーカル|オルゴール|吹奏楽|合唱|ボカロカバー|"
     r"(?:ピアノ|アコースティック|インスト|ライブ|コンサート)(?:ver|バージョン|版|カバー|演奏)?))",
     re.IGNORECASE,
 )
@@ -965,7 +1014,7 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
                     continue
                 if reject_japanese_context:
                     ugc_views = parse_view_count(item.get("views"))
-                    if ugc_views is not None and ugc_views < 100_000:
+                    if ugc_views is None or ugc_views < 100_000:
                         continue
             elif duration is not None and not (_MIN_SONG_SECONDS <= duration <= _MAX_SONG_SECONDS):
                 continue
