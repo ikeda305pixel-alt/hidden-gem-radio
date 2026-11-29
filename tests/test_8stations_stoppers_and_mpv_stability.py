@@ -43,10 +43,12 @@ WEB_INDEX_PATH = PROJECT_ROOT / "web" / "index.html"
 # ---------------------------------------------------------------------------
 def test_8_stations_split_edm_and_ukg_cleanly(tmp_path: Path) -> None:
     stations = default_theory_stations()
-    assert len(stations) == 8
+    assert len(stations) == 10
     by_id = {s.station_id: s for s in stations}
     assert "edm_dance_party" in by_id
     assert "ukg_bass_bounce" in by_id
+    assert "old_school_hiphop" in by_id
+    assert "lofi_jazz_sampling" in by_id
 
     edm = by_id["edm_dance_party"]
     ukg = by_id["ukg_bass_bounce"]
@@ -77,12 +79,14 @@ def test_8_stations_split_edm_and_ukg_cleanly(tmp_path: Path) -> None:
     assert classify_entry_to_station("Calvin Harris", "Feel So Close") == "edm_dance_party"
     assert classify_entry_to_station("Tiesto", "Red Lights") == "edm_dance_party"
 
-    # Default generate_stations_yaml produces 8 stations
+    # Default generate_stations_yaml produces 10 stations
     out_yaml = tmp_path / "stations.yaml"
     summary = generate_stations_yaml(output_path=out_yaml, offline=True)
-    assert summary["station_count"] == 8
+    assert summary["station_count"] == 10
     assert "ukg_bass_bounce" in summary["station_ids"]
     assert "edm_dance_party" in summary["station_ids"]
+    assert "old_school_hiphop" in summary["station_ids"]
+    assert "lofi_jazz_sampling" in summary["station_ids"]
 
 
 # ---------------------------------------------------------------------------
@@ -1250,6 +1254,229 @@ def test_western_only_excludes_romanized_jp_chotokkyu_via_channel_description_an
     assert purged == 2
     remaining_vids = {t.video_id for t in db.get_eligible_candidates("edm_dance_party", 500_000_000)}
     assert remaining_vids == {"DB_WEST_1"}
+
+
+# ---------------------------------------------------------------------------
+# 10. 10-Station Expansion: old_school_hiphop & lofi_jazz_sampling
+# ---------------------------------------------------------------------------
+def test_10_stations_routing_and_history_import_for_old_school_and_lofi(tmp_path: Path) -> None:
+    # 1. Classification routing
+    assert classify_entry_to_station("The Pharcyde", "Oh Shit") == "old_school_hiphop"
+    assert classify_entry_to_station("The Pharcyde", "Drop") == "old_school_hiphop"
+    assert classify_entry_to_station("Mobb Deep", "Shook Ones, Pt. II") == "old_school_hiphop"
+    assert classify_entry_to_station("2Pac", "Changes") == "old_school_hiphop"
+    assert classify_entry_to_station("A Tribe Called Quest", "Electric Relaxation") == "old_school_hiphop"
+    assert classify_entry_to_station("Gang Starr", "Mass Appeal") == "old_school_hiphop"
+    assert classify_entry_to_station("Pete Rock & CL Smooth", "T.R.O.Y.") == "old_school_hiphop"
+
+    assert classify_entry_to_station("Nujabes", "Feather") == "lofi_jazz_sampling"
+    assert classify_entry_to_station("Nujabes", "Luv(sic) pt.2") == "lofi_jazz_sampling"
+    assert classify_entry_to_station("Uyama Hiroto", "Vision Eyes") == "lofi_jazz_sampling"
+    assert classify_entry_to_station("J Dilla", "So Far to Go") == "lofi_jazz_sampling"
+    assert classify_entry_to_station("Haruka Nakamura", "Lamp") == "lofi_jazz_sampling"
+    assert classify_entry_to_station("GREEN ASSASSIN DOLLAR", "Be Alright") == "lofi_jazz_sampling"
+    assert classify_entry_to_station("Elisa", "Eppure Sentire") == "lofi_jazz_sampling"
+    assert classify_entry_to_station("Mac Ayres", "Easy") == "lofi_jazz_sampling"
+    assert classify_entry_to_station("PinkPantheress", "Mosquito") == "lofi_jazz_sampling"
+    assert classify_entry_to_station("Unknown Artist", "舐達麻 サンプリング元 メロウソウル") == "lofi_jazz_sampling"
+
+    # Existing stations remain intact
+    assert classify_entry_to_station("bbno$", "edamame") == "us_hiphop_bouncy"
+    assert classify_entry_to_station("BAD HOP", "Hood Gospel") == "japan_hiphop_street"
+    assert classify_entry_to_station("Avicii", "Levels") == "edm_dance_party"
+    assert classify_entry_to_station("Chrystal & NOTION", "The Days") == "ukg_bass_bounce"
+
+    # 2. Takeout watch history populates weighted_seeds for both new stations
+    takeout_file = tmp_path / "watch-history.json"
+    takeout_file.write_text(
+        json.dumps(
+            [
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Oh Shit",
+                    "titleUrl": "https://music.youtube.com/watch?v=PHARCYDE_1",
+                    "subtitles": [{"name": "The Pharcyde - Topic"}],
+                    "time": "2026-11-25T10:00:00Z",
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Shook Ones, Pt. II",
+                    "titleUrl": "https://music.youtube.com/watch?v=MOBB_1",
+                    "subtitles": [{"name": "Mobb Deep - Topic"}],
+                    "time": "2026-11-25T11:00:00Z",
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Feather",
+                    "titleUrl": "https://music.youtube.com/watch?v=NUJABES_1",
+                    "subtitles": [{"name": "Nujabes - Topic"}],
+                    "time": "2026-11-26T10:00:00Z",
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Easy",
+                    "titleUrl": "https://music.youtube.com/watch?v=MACAYRES_1",
+                    "subtitles": [{"name": "Mac Ayres - Topic"}],
+                    "time": "2026-11-26T11:00:00Z",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out_yaml = tmp_path / "stations_10.yaml"
+    summary = generate_stations_yaml(
+        output_path=out_yaml,
+        takeout_path=takeout_file,
+        num_stations=10,
+        offline=True,
+    )
+    assert summary["station_count"] == 10
+    from src.models import load_stations_yaml
+
+    loaded = {s.station_id: s for s in load_stations_yaml(out_yaml)}
+    old_school_ws = {item["artist"] for item in loaded["old_school_hiphop"].weighted_seeds}
+    lofi_ws = {item["artist"] for item in loaded["lofi_jazz_sampling"].weighted_seeds}
+    assert "The Pharcyde" in old_school_ws
+    assert "Mobb Deep" in old_school_ws
+    assert "Nujabes" in lofi_ws
+    assert "Mac Ayres" in lofi_ws
+
+
+def test_new_2_stations_have_differentiated_theory_vectors_and_mir_priors() -> None:
+    import numpy as np
+
+    from src.recommender.calibrate_profile import default_station_profile_vectors
+
+    by_id = {s.station_id: s for s in default_theory_stations()}
+    us = by_id["us_hiphop_bouncy"]
+    jp = by_id["japan_hiphop_street"]
+    old_s = by_id["old_school_hiphop"]
+    lofi = by_id["lofi_jazz_sampling"]
+
+    # Theory vector differentiation
+    assert old_s.target_theory_vector["T2"] > us.target_theory_vector["T2"]
+    assert old_s.target_theory_vector["T1"] > us.target_theory_vector["T1"]
+    assert old_s.target_theory_vector["T2"] > jp.target_theory_vector["T2"]
+    assert old_s.bpm_zones == ["86-98"]
+    assert old_s.region_policy == "western_only"
+
+    assert lofi.target_theory_vector["T1"] >= 0.95
+    assert lofi.target_theory_vector["T3"] > us.target_theory_vector["T3"]
+    assert lofi.target_theory_vector["T5"] < old_s.target_theory_vector["T5"]
+    assert lofi.bpm_zones == ["72-94"]
+    assert lofi.region_policy == "mixed"
+
+    # 16-dim MIR offline priors genuinely differ across all 4 hip-hop/beats stations
+    c_us, _ = default_station_profile_vectors("us_hiphop_bouncy")
+    c_jp, _ = default_station_profile_vectors("japan_hiphop_street")
+    c_old, _ = default_station_profile_vectors("old_school_hiphop")
+    c_lofi, _ = default_station_profile_vectors("lofi_jazz_sampling")
+    assert not np.allclose(c_old, c_us)
+    assert not np.allclose(c_old, c_jp)
+    assert not np.allclose(c_lofi, c_old)
+    assert not np.allclose(c_lofi, c_us)
+    assert c_lofi[5] > c_us[5]  # richer harmony on lofi_jazz_sampling
+
+
+def test_lofi_jazz_sampling_allows_pure_instrumentals_while_blocking_covers_karaoke_and_1h_mix(
+    tmp_path: Path,
+) -> None:
+    inst_track = {
+        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+        "title": "Aruarian Dance (Instrumental)",
+        "artists": [{"name": "Nujabes", "id": "UC_NUJ"}],
+        "album": {"name": "Samurai Champloo"},
+    }
+    # Standard station rejects (Instrumental), but lofi_jazz_sampling (allow_instrumental=True) allows it
+    assert is_slop_or_unofficial(inst_track, allow_instrumental=False) is True
+    assert is_slop_or_unofficial(inst_track, allow_instrumental=True) is False
+
+    # Covers, karaoke, type beats, and 1-hour mixes remain strictly rejected even when allow_instrumental=True
+    for bad_title in (
+        "Feather (歌ってみた)",
+        "Feather (弾いてみた)",
+        "Feather (Karaoke)",
+        "Feather (Cover)",
+        "Nujabes Type Beat",
+        "1 Hour Lo-Fi Study Mix",
+    ):
+        bad_item = {
+            "videoType": "MUSIC_VIDEO_TYPE_ATV",
+            "title": bad_title,
+            "artists": [{"name": "Random Uploader", "id": "UC_RND"}],
+            "album": {"name": "Single"},
+        }
+        assert is_slop_or_unofficial(bad_item, allow_instrumental=True) is True, f"Should reject: {bad_title}"
+
+    # End-to-end dig_station for lofi_jazz_sampling keeps pure instrumental & rejects 1h mix / karaoke
+    class FakeYTLofi:
+        def search(self, query: str, filter: str = "songs", limit: int = 8):
+            _ = (filter, limit)
+            if "nujabes" in query.lower():
+                return [
+                    {
+                        "videoId": "SEED_NUJ_1",
+                        "title": "Feather",
+                        "artists": [{"name": "Nujabes", "id": "UC_NUJ"}],
+                        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+                        "resultType": "song",
+                        "duration": "2:55",
+                        "views": "20M",
+                    }
+                ]
+            return []
+
+        def get_watch_playlist(self, videoId: str, radio: bool = True, limit: int = 25):
+            _ = (videoId, radio, limit)
+            return {
+                "tracks": [
+                    {
+                        "videoId": "VID_LOFI_INST_OK",
+                        "title": "Vision Eyes (Instrumental)",
+                        "artists": [{"name": "Uyama Hiroto", "id": "UC_UH"}],
+                        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+                        "length": "4:02",
+                        "views": "800K",
+                    },
+                    {
+                        "videoId": "VID_LOFI_KARAOKE",
+                        "title": "Feather (Karaoke)",
+                        "artists": [{"name": "Karaoke Lab", "id": "UC_KL"}],
+                        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+                        "length": "3:00",
+                        "views": "100K",
+                    },
+                    {
+                        "videoId": "VID_LOFI_1H",
+                        "title": "Chill Beats Mix",
+                        "artists": [{"name": "Study Radio", "id": "UC_SR"}],
+                        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+                        "length": "60:00",
+                        "views": "2M",
+                    },
+                ]
+            }
+
+        def get_artist(self, browseId: str):
+            _ = browseId
+            return {}
+
+    db = RadioDatabase(tmp_path / "radio.db")
+    digger = CandidatePoolDigger(db=db, yt_adapter=YouTubeMusicAdapter(client=FakeYTLofi()))
+    st = StationConfig(
+        station_id="lofi_jazz_sampling",
+        name="チル・Lo-Fi ＆ 元ネタ",
+        region_policy="mixed",
+        seed_tags=["lo-fi hip hop", "instrumental hip hop"],
+        seed_artists=["Nujabes"],
+        spotify_anchor_seeds=["Nujabes - Feather"],
+    )
+    digger.dig_station(st, target_pool_size=10)
+    vids = {t.video_id for t in db.get_eligible_candidates("lofi_jazz_sampling", 500_000_000)}
+    assert "VID_LOFI_INST_OK" in vids
+    assert "VID_LOFI_KARAOKE" not in vids
+    assert "VID_LOFI_1H" not in vids
+
 
 
 

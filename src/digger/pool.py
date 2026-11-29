@@ -349,6 +349,9 @@ class CandidatePoolDigger:
 
             # 1. Watch Playlist Radio neighborhood (tighter window on western_only to avoid JP radio drift)
             watch_limit = 12 if is_western_only else 25
+            allow_inst = (station.station_id == "lofi_jazz_sampling") or any(
+                "instrumental" in t or "lo-fi" in t or "lofi" in t for t in station.seed_tags
+            )
             try:
                 related = self.yt.get_related_tracks(
                     seed_vid,
@@ -356,6 +359,7 @@ class CandidatePoolDigger:
                     seed_artist=seed_label,
                     seed_archetype=seed_arch,
                     reject_japanese_context=is_western_only,
+                    allow_instrumental=allow_inst,
                 )
             except TypeError:
                 related = self.yt.get_related_tracks(
@@ -376,6 +380,7 @@ class CandidatePoolDigger:
                         seed_archetype=seed_arch,
                         max_related_artists=3,
                         reject_japanese_context=is_western_only,
+                        allow_instrumental=allow_inst,
                     )
                 except TypeError:
                     deep_cuts = self.yt.get_artist_related_deep_cuts(

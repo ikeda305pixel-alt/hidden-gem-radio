@@ -227,6 +227,36 @@ _JPOP_CITYPOP_ARTISTS = {
     "yuuri", "tani yuuki", "meiko nakahara", "junko ohashi", "takako mamiya",
     "omega tribe", "masayoshi takanaka", "ryuichi sakamoto", "mondo grosso", "lamp",
 }
+_OLD_SCHOOL_HIPHOP_ARTISTS = {
+    "the pharcyde", "pharcyde", "mobb deep", "2pac", "tupac", "a tribe called quest",
+    "souls of mischief", "gang starr", "pete rock", "pete rock cl smooth", "cl smooth",
+    "nas", "de la soul", "digable planets", "wu tang clan", "slum village",
+    "common", "mos def", "talib kweli", "black star", "notorious b i g", "biggie",
+    "big l", "mf doom", "madvillain", "hieroglyphics", "cypress hill",
+    "del the funky homosapien", "camp lo", "eric b rakim", "rakim", "public enemy",
+    "nwa", "ice cube", "dr dre", "warren g", "method man", "raekwon",
+    "ghostface killah", "gza", "big pun", "az", "fugees", "lauryn hill",
+}
+_OLD_SCHOOL_HIPHOP_KW_RE = re.compile(
+    r"\b(?:boom\s*bap|jazz\s*rap|90s\s*hip\s*hop|old\s*school\s*hip\s*hop|"
+    r"golden\s*age\s*hip\s*hop|east\s*coast\s*hip\s*hop|g-?funk)\b",
+    re.IGNORECASE,
+)
+_LOFI_JAZZ_SAMPLING_ARTISTS = {
+    "nujabes", "uyama hiroto", "j dilla", "haruka nakamura", "green assassin dollar",
+    "elisa", "freestyle", "mac ayres", "pinkpantheress", "fat jon", "nomak",
+    "dj okawari", "bop alloy", "substantial", "shing02", "cise starr",
+    "kenichiro nishihara", "re plus", "michita", "tsutchie", "force of nature",
+    "dj krush", "knxwledge", "madlib", "flying lotus", "tom misch", "masego",
+    "fkj", "loyle carner", "alfa mist", "robert glasper", "erykah badu",
+    "d angelo", "sade",
+}
+_LOFI_JAZZ_SAMPLING_KW_RE = re.compile(
+    r"(?:\b(?:lo-?fi|lofi|jazz\s*hop|jazzy\s*beats?|jazzy\s*hip\s*hop|chillhop|"
+    r"chill\s*beats?|instrumental\s*hip\s*hop|mellow\s*soul|soul\s*sampling|sampling\s*source)\b|"
+    r"(?:元ネタ|サンプリング元|ジャジービーツ|ローファイ))",
+    re.IGNORECASE,
+)
 
 
 def compute_recency_frequency_weight(play_count: int, days_ago: float) -> float:
@@ -239,7 +269,7 @@ def compute_recency_frequency_weight(play_count: int, days_ago: float) -> float:
 def default_theory_stations(
     profile_path: Path | str = DEFAULT_THEORY_PROFILE_PATH,
 ) -> list[StationConfig]:
-    """Load the 7 thematic MIR + Collaborative Graph stations from config/music_theory_profile.yaml."""
+    """Load the 10 thematic MIR + Collaborative Graph stations from config/music_theory_profile.yaml."""
     profile = load_music_theory_profile(profile_path)
     raw_stations = profile.get("stations") or []
     stations = [StationConfig.from_dict(item) for item in raw_stations if isinstance(item, dict)]
@@ -249,7 +279,7 @@ def default_theory_stations(
 
 
 def default_fallback_stations() -> list[StationConfig]:
-    """Fallback stations prioritizing the 7 canonical stations."""
+    """Fallback stations prioritizing the 10 canonical stations."""
     profile_stations = load_music_theory_profile(DEFAULT_THEORY_PROFILE_PATH).get("stations") or []
     if profile_stations:
         return [StationConfig.from_dict(item) for item in profile_stations if isinstance(item, dict)]
@@ -291,6 +321,26 @@ def default_fallback_stations() -> list[StationConfig]:
             region_policy="western_only",
             seed_tags=["uk garage", "2-step", "speed garage", "bassline"],
             seed_artists=["Chrystal & NOTION", "Sammy Virji", "Interplanetary Criminal"],
+            max_popularity_views=500_000_000,
+            exploration_rate=1.0,
+        ),
+        StationConfig(
+            station_id="old_school_hiphop",
+            name="90s オールドスクール",
+            vibe="90sブームバップ・ジャズラップ・生ドラム首振り",
+            region_policy="western_only",
+            seed_tags=["boom bap", "jazz rap", "90s hip hop"],
+            seed_artists=["The Pharcyde", "Mobb Deep", "2Pac", "A Tribe Called Quest"],
+            max_popularity_views=500_000_000,
+            exploration_rate=1.0,
+        ),
+        StationConfig(
+            station_id="lofi_jazz_sampling",
+            name="チル・Lo-Fi ＆ 元ネタ",
+            vibe="Nujabes系ジャジービーツ・メロウソウル・哀愁元ネタ",
+            region_policy="mixed",
+            seed_tags=["lo-fi hip hop", "jazz hop", "mellow soul", "instrumental hip hop"],
+            seed_artists=["Nujabes", "Uyama Hiroto", "J Dilla", "Haruka Nakamura"],
             max_popularity_views=500_000_000,
             exploration_rate=1.0,
         ),
@@ -339,10 +389,11 @@ def classify_entry_to_station(
     title: str,
     tags: list[str] | None = None,
 ) -> str:
-    """Route a YouTube/YTMusic watch entry into one of the 8 canonical thematic stations.
+    """Route a YouTube/YTMusic watch entry into one of the 10 canonical thematic stations.
 
-    Enforces a strict Western/Japanese hard gate so Japanese artists never leak into Western stations,
-    and routes UKG / 2-step / Speed Garage / Bassline cleanly to ukg_bass_bounce separate from edm_dance_party.
+    Routes Lo-Fi/Jazzy Beats/Sampling sources cleanly to lofi_jazz_sampling (mixed),
+    enforces a strict Western/Japanese hard gate for western_only stations,
+    and separates 90s Boom Bap/Jazz Rap (old_school_hiphop) from modern US Bounce (us_hiphop_bouncy).
     """
     from src.models import is_japanese_music_entity
 
@@ -350,6 +401,10 @@ def classify_entry_to_station(
     for token in _split_artist_tokens(artist):
         candidate_norms.update(_artist_lookup_variants(token))
     combined = " ".join([artist or "", title or "", *(tags or [])])
+
+    # Step 0: Mixed Lo-Fi / Jazzy Beats / Sampling-Source station (Nujabes, Uyama Hiroto, J Dilla, Elisa, etc.)
+    if candidate_norms & _LOFI_JAZZ_SAMPLING_ARTISTS:
+        return "lofi_jazz_sampling"
 
     # Step 1: Japanese hard gate FIRST (JP Hip-Hop -> japan_hiphop_street, other JP -> jpop_citypop_groove)
     jp_substrings = ("bad hop", "yzerr", "zorn", "awich", "creepy nuts", "舐達麻", "yellow bucks")
@@ -360,15 +415,19 @@ def classify_entry_to_station(
     if candidate_norms & _JPOP_CITYPOP_ARTISTS:
         return "jpop_citypop_groove"
     if is_japanese_music_entity(artist, title):
+        if _LOFI_JAZZ_SAMPLING_KW_RE.search(combined):
+            return "lofi_jazz_sampling"
         if _JP_HIPHOP_KW_RE.search(combined):
             return "japan_hiphop_street"
         return "jpop_citypop_groove"
 
-    # Step 2: Explicit Western artist lexicons (UKG checked strictly before 4-on-the-floor EDM)
+    # Step 2: Explicit Western artist lexicons (90s Old School checked before modern US Bounce; UKG before EDM)
     if candidate_norms & _PARISIAN_CHIC_ARTISTS:
         return "parisian_chic_disco"
     if candidate_norms & _UKG_BASS_ARTISTS:
         return "ukg_bass_bounce"
+    if candidate_norms & _OLD_SCHOOL_HIPHOP_ARTISTS:
+        return "old_school_hiphop"
     if candidate_norms & _MELODIC_RAP_ALT_ARTISTS:
         return "melodic_rap_alt"
     if candidate_norms & _US_HIPHOP_ARTISTS:
@@ -378,11 +437,15 @@ def classify_entry_to_station(
     if candidate_norms & _PES_PASSION_ARTISTS:
         return "pes_passion_groove"
 
-    # Step 3: Keyword fallback for Western tracks (UKG checked strictly before EDM)
+    # Step 3: Keyword fallback (Lo-Fi/Sampling & Old School checked before generic US Hip-Hop)
+    if _LOFI_JAZZ_SAMPLING_KW_RE.search(combined):
+        return "lofi_jazz_sampling"
     if _PARISIAN_CHIC_KW_RE.search(combined):
         return "parisian_chic_disco"
     if _UKG_BASS_KW_RE.search(combined):
         return "ukg_bass_bounce"
+    if _OLD_SCHOOL_HIPHOP_KW_RE.search(combined):
+        return "old_school_hiphop"
     if _MELODIC_RAP_ALT_KW_RE.search(combined):
         return "melodic_rap_alt"
     if _EDM_KW_RE.search(combined):
@@ -933,7 +996,7 @@ def build_stations_from_history(
 
 
 def _select_stations_for_count(all_stations: list[StationConfig], num_stations: int) -> list[StationConfig]:
-    """Return all 8 canonical stations when num_stations>=8, or a history-prioritized subset."""
+    """Return all 10 canonical stations when num_stations>=10, or a history-prioritized subset."""
     n = max(2, min(len(all_stations), int(num_stations)))
     if n >= len(all_stations):
         return list(all_stations)
@@ -943,6 +1006,8 @@ def _select_stations_for_count(all_stations: list[StationConfig], num_stations: 
         "edm_dance_party",
         "ukg_bass_bounce",
         "us_hiphop_bouncy",
+        "old_school_hiphop",
+        "lofi_jazz_sampling",
         "melodic_rap_alt",
         "japan_hiphop_street",
         "jpop_citypop_groove",
@@ -959,13 +1024,13 @@ def generate_stations_yaml(
     output_path: Path | str = Path("config/stations.yaml"),
     browser_auth_path: Path | str = Path("config/browser.json"),
     takeout_path: Path | str = Path("data/watch-history.json"),
-    num_stations: int = 8,
+    num_stations: int = 10,
     offline: bool = False,
     profile_path: Path | str = DEFAULT_THEORY_PROFILE_PATH,
     reference_time: datetime | None = None,
     calibrate_db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Read available history sources, build weighted 8-station config, and optionally calibrate SQLite MIR profiles."""
+    """Read available history sources, build weighted 10-station config, and optionally calibrate SQLite MIR profiles."""
     records: list[dict[str, Any]] = []
     sources_used: list[str] = []
     warnings: list[str] = []
@@ -1072,7 +1137,7 @@ def generate_stations_yaml(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Auto-generate config/stations.yaml from YouTube / YouTube Music history (8-station Theory DNA)."
+        description="Auto-generate config/stations.yaml from YouTube / YouTube Music history (10-station Theory DNA)."
     )
     parser.add_argument(
         "--output",
@@ -1092,9 +1157,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--stations",
         type=int,
-        default=8,
-        choices=[2, 3, 4, 5, 6, 7, 8],
-        help="Number of stations to generate (2-8, default: 8)",
+        default=10,
+        choices=[2, 3, 4, 5, 6, 7, 8, 9, 10],
+        help="Number of stations to generate (2-10, default: 10)",
     )
     parser.add_argument(
         "--offline",

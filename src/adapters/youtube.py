@@ -138,12 +138,31 @@ _SLOP_TITLE_RE = re.compile(
     r"(?:ピアノ|アコースティック|インスト|ライブ|コンサート)(?:ver|バージョン|版|カバー|演奏)?))",
     re.IGNORECASE,
 )
+_SLOP_TITLE_ALLOW_INST_RE = re.compile(
+    r"(?:\b(?:ai\s*generated|suno|udio|type\s*beat|free\s*beat|1\s*hour|slowed|reverb|"
+    r"nightcore|sped\s*up|spedup|karaoke|cover|off\s*vocal|full\s*album|loop\s*1h|8d\s*audio|"
+    r"piano\s*(?:ver\.?|version|cover|arr(?:angement)?)|"
+    r"acoustic\s*(?:ver\.?|version|cover|session)|"
+    r"live\s+(?:at|from|in|ver\.?|version|session|performance|concert))\b|"
+    r"[\(\[\-–—]\s*(?:live|concert|acoustic|piano|cover|karaoke|off\s*vocal)\b|"
+    r"(?:歌ってみた|弾いてみた|カバー|カラオケ|オフボーカル|"
+    r"(?:ピアノ|アコースティック|ライブ|コンサート)(?:ver|バージョン|版|カバー|演奏)?))",
+    re.IGNORECASE,
+)
 _ALT_REJECT_RE = re.compile(
     r"(?:\b(?:ai\s*generated|suno|udio|type\s*beat|free\s*beat|1\s*hour|slowed|reverb|"
     r"nightcore|sped\s*up|spedup|karaoke|cover|piano|acoustic|full\s*album|loop\s*1h|8d\s*audio|"
     r"live|concert|unofficial|fan\s*made|fanmade|bootleg|mashup|pitched|off\s*vocal|"
     r"instrumental|acapella|reaction|bass\s*boosted|8\s*bit|tutorial|shorts?)\b|"
     r"(?:歌ってみた|弾いてみた|カバー|カラオケ|ピアノ|アコースティック|インスト|オフボーカル|ライブ|コンサート|和訳|切り抜き))",
+    re.IGNORECASE,
+)
+_ALT_REJECT_ALLOW_INST_RE = re.compile(
+    r"(?:\b(?:ai\s*generated|suno|udio|type\s*beat|free\s*beat|1\s*hour|slowed|reverb|"
+    r"nightcore|sped\s*up|spedup|karaoke|cover|piano|acoustic|full\s*album|loop\s*1h|8d\s*audio|"
+    r"live|concert|unofficial|fan\s*made|fanmade|bootleg|mashup|pitched|off\s*vocal|"
+    r"acapella|reaction|bass\s*boosted|8\s*bit|tutorial|shorts?)\b|"
+    r"(?:歌ってみた|弾いてみた|カバー|カラオケ|ピアノ|アコースティック|オフボーカル|ライブ|コンサート|和訳|切り抜き))",
     re.IGNORECASE,
 )
 _LYRIC_TITLE_RE = re.compile(r"\blyrics?\b", re.IGNORECASE)
@@ -336,18 +355,31 @@ _WATCH_UGC_REJECT_RE = re.compile(
     r"歌詞動画|和訳|実況|解説|ニュース|切り抜き|まとめ|生配信|作業用bgm|耐久))",
     re.IGNORECASE,
 )
+_WATCH_UGC_REJECT_ALLOW_INST_RE = re.compile(
+    r"(?:\b(?:cover|live|concert|lyrics?|lyric\s*video|karaoke|piano|acoustic|remix|slowed|reverb|nightcore|"
+    r"sped\s*up|spedup|1\s*hour|loop|ai\s*generated|suno|udio|type\s*beat|free\s*beat|"
+    r"reaction|tutorial|podcast|vlog|interview|shorts?|full\s*album|bootleg|mashup|"
+    r"off\s*vocal|acapella|bass\s*boosted|8\s*bit|8d\s*audio|unboxing|gameplay|"
+    r"walkthrough|trailer|news|recipe|cooking|fan\s*made|fanmade|unofficial)\b|"
+    r"(?:歌ってみた|弾いてみた|カバー|カラオケ|ピアノ|アコースティック|リミックス|オフボーカル|ライブ|コンサート|"
+    r"歌詞動画|和訳|実況|解説|ニュース|切り抜き|まとめ|生配信|作業用bgm|耐久))",
+    re.IGNORECASE,
+)
 
 
 def is_slop_or_unofficial(
     item: dict[str, Any],
     *,
     allow_verified_watch_ugc: bool = False,
+    allow_instrumental: bool = False,
 ) -> bool:
     """Reject unavailable, UGC/unverified, and AI slop / slowed / nightcore / type beat / cover items.
 
     When allow_verified_watch_ugc=True (watch-playlist radio & artist radioId expansion),
     MUSIC_VIDEO_TYPE_UGC items that carry a verified artist browseId (artists[0].id) and pass
     strict non-slop / non-cover / non-live / non-lyric / non-noise checks are rescued.
+    When allow_instrumental=True (lofi_jazz_sampling station), pure instrumental beats are allowed
+    while covers, karaoke, type beats, and 1-hour mixes remain strictly rejected.
     """
     if item.get("isAvailable") is False:
         return True
@@ -372,13 +404,16 @@ def is_slop_or_unofficial(
         else ""
     )
 
+    ugc_re = _WATCH_UGC_REJECT_ALLOW_INST_RE if allow_instrumental else _WATCH_UGC_REJECT_RE
+    slop_re = _SLOP_TITLE_ALLOW_INST_RE if allow_instrumental else _SLOP_TITLE_RE
+
     if video_type:
         if video_type in _ALLOWED_OFFICIAL_VIDEO_TYPES:
             pass
         elif allow_verified_watch_ugc and video_type == "MUSIC_VIDEO_TYPE_UGC":
             if not first_artist_id:
                 return True
-            if _WATCH_UGC_REJECT_RE.search(nfkc_title) or _WATCH_UGC_REJECT_RE.search(nfkc_artist):
+            if ugc_re.search(nfkc_title) or ugc_re.search(nfkc_artist):
                 return True
         else:
             return True
@@ -389,7 +424,7 @@ def is_slop_or_unofficial(
         if not (has_album or has_artist_id):
             return True
 
-    return bool(_SLOP_TITLE_RE.search(nfkc_title) or _SLOP_TITLE_RE.search(nfkc_artist))
+    return bool(slop_re.search(nfkc_title) or slop_re.search(nfkc_artist))
 
 
 def parse_view_count(raw: Any) -> int | None:
@@ -685,6 +720,7 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
         *,
         exclude_video_ids: set[str] | None = None,
         max_embed_checks_per_pass: int = 3,
+        allow_instrumental: bool = False,
     ) -> tuple[TrackEntity, str] | None:
         """Find one embeddable official alternative when the primary video_id is embed-disabled.
 
@@ -699,11 +735,12 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
         excluded = set(exclude_video_ids or set())
         allow_remix = "remix" in title.lower()
         check_cap = max(1, int(max_embed_checks_per_pass))
+        alt_reject_re = _ALT_REJECT_ALLOW_INST_RE if allow_instrumental else _ALT_REJECT_RE
 
         def _is_rejected_title(raw_title: str, channel_name: str) -> bool:
             t_nfkc = _nfkc(raw_title)
             c_nfkc = _nfkc(channel_name)
-            if _ALT_REJECT_RE.search(t_nfkc) or _ALT_REJECT_RE.search(c_nfkc):
+            if alt_reject_re.search(t_nfkc) or alt_reject_re.search(c_nfkc):
                 return True
             return bool(not allow_remix and re.search(r"(?:\bremix\b|リミックス)", t_nfkc, re.IGNORECASE))
 
@@ -982,6 +1019,7 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
         seed_artist: str | None = None,
         seed_archetype: str | None = None,
         reject_japanese_context: bool = False,
+        allow_instrumental: bool = False,
     ) -> list[TrackEntity]:
         """Collect official related candidate songs via YouTube Music Radio Watch Playlist (no UGC/slop)."""
         _ = seed_tags  # Intentionally unused: Watch Playlist tracks carry no verified genre tags
@@ -1000,7 +1038,11 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
 
         entities: list[TrackEntity] = []
         for item in (watch or {}).get("tracks", []) or []:
-            if not isinstance(item, dict) or is_slop_or_unofficial(item, allow_verified_watch_ugc=True):
+            if not isinstance(item, dict) or is_slop_or_unofficial(
+                item,
+                allow_verified_watch_ugc=True,
+                allow_instrumental=allow_instrumental,
+            ):
                 continue
             vid = item.get("videoId")
             raw_title = str(item.get("title") or "").strip()
@@ -1051,6 +1093,7 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
         deep_cut_start: int = 2,
         deep_cut_end: int = 15,
         reject_japanese_context: bool = False,
+        allow_instrumental: bool = False,
     ) -> list[TrackEntity]:
         """Follow ytmusic.get_artist(browseId) -> related real artists -> songs #3..#15 hidden gems.
 
@@ -1105,7 +1148,11 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
             # Prioritize deep cuts (#3..#15) first, then fall back to top tracks only if artist has few songs
             prioritized = raw_songs[deep_cut_start:deep_cut_end] + raw_songs[:deep_cut_start]
             for item in prioritized:
-                if not isinstance(item, dict) or is_slop_or_unofficial(item, allow_verified_watch_ugc=True):
+                if not isinstance(item, dict) or is_slop_or_unofficial(
+                    item,
+                    allow_verified_watch_ugc=True,
+                    allow_instrumental=allow_instrumental,
+                ):
                     continue
                 vid = item.get("videoId")
                 raw_title = str(item.get("title") or "").strip()
@@ -1162,7 +1209,11 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
                     logger.debug("ytmusicapi get_watch_playlist(playlistId=%s) failed: %s", radio_id, exc)
                     radio_watch = {}
                 for item in radio_watch.get("tracks") or []:
-                    if not isinstance(item, dict) or is_slop_or_unofficial(item, allow_verified_watch_ugc=True):
+                    if not isinstance(item, dict) or is_slop_or_unofficial(
+                        item,
+                        allow_verified_watch_ugc=True,
+                        allow_instrumental=allow_instrumental,
+                    ):
                         continue
                     vid = item.get("videoId")
                     raw_title = str(item.get("title") or "").strip()

@@ -35,6 +35,8 @@ def test_music_theory_profile_yaml_defines_6_axes_and_5_exact_stations() -> None
         "ukg_bass_bounce",
         "melodic_rap_alt",
         "jpop_citypop_groove",
+        "old_school_hiphop",
+        "lofi_jazz_sampling",
     ]
 
     by_id = {s.station_id: s for s in stations}
@@ -62,12 +64,18 @@ def test_music_theory_profile_yaml_defines_6_axes_and_5_exact_stations() -> None
     assert by_id["jpop_citypop_groove"].target_theory_vector == {
         "T1": 0.86, "T2": 0.80, "T3": 0.88, "T4": 0.82, "T5": 0.84,
     }
+    assert by_id["old_school_hiphop"].target_theory_vector == {
+        "T1": 0.78, "T2": 0.95, "T3": 0.76, "T4": 0.74, "T5": 0.89,
+    }
+    assert by_id["lofi_jazz_sampling"].target_theory_vector == {
+        "T1": 0.96, "T2": 0.84, "T3": 0.91, "T4": 0.68, "T5": 0.72,
+    }
     for st in stations:
         assert st.bpm_zones
         assert st.theory_archetypes
         assert st.spotify_anchor_seeds
         assert st.vibe
-        assert st.region_policy in {"western_only", "japanese_only"}
+        assert st.region_policy in {"western_only", "japanese_only", "mixed"}
     assert len(by_id["pes_passion_groove"].pes_anchors) == 12
     assert len(by_id["parisian_chic_disco"].emily_anchors) == 7
 

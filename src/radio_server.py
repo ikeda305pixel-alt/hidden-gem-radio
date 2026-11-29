@@ -277,7 +277,7 @@ class RadioRuntime:
                 output_path=self.stations_path,
                 browser_auth_path=self.browser_auth_path,
                 takeout_path=PROJECT_ROOT / "data/watch-history.json",
-                num_stations=8,
+                num_stations=10,
                 offline=True,
             )
         station_list = load_stations_yaml(self.stations_path)

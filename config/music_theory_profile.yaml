@@ -85,6 +85,12 @@ archetypes:
   absent_tonic_funk:
     label_ja: 不在トニック・ファンクベース
     weights: {T1: 0.90, T2: 0.94, T3: 0.82, T4: 0.82, T5: 0.88}
+  boom_bap_jazz_swing:
+    label_ja: 90sブームバップ×ジャズスウィング
+    weights: {T1: 0.78, T2: 0.95, T3: 0.76, T4: 0.74, T5: 0.89}
+  jazzy_lofi_maj7_loop:
+    label_ja: ジャジーLo-Fi×maj7哀愁循環
+    weights: {T1: 0.96, T2: 0.84, T3: 0.91, T4: 0.68, T5: 0.72}
 
 stations:
   - station_id: pes_passion_groove
@@ -567,6 +573,116 @@ stations:
       - "SIRUP - LOOP"
       - "Lucky Kilimanjaro - ひとりの夜を抜け"
       - "星野源 - 恋"
+    pes_anchors: []
+    emily_anchors: []
+    discovery_queries: []
+    max_popularity_views: 500000000
+    exploration_rate: 1.0
+
+  - station_id: old_school_hiphop
+    name: 90s オールドスクール
+    vibe: 90sブームバップ・ジャズラップ・生ドラム首振り
+    region_policy: western_only
+    target_theory_vector:
+      T1: 0.78
+      T2: 0.95
+      T3: 0.76
+      T4: 0.74
+      T5: 0.89
+    bpm_zones:
+      - "86-98"
+    theory_archetypes:
+      - boom_bap_jazz_swing
+      - bouncy_808_tresillo
+      - high_density_rhyme_groove
+    seed_tags:
+      - boom bap
+      - jazz rap
+      - 90s hip hop
+      - golden age hip hop
+      - east coast hip hop
+    seed_artists:
+      - The Pharcyde
+      - Mobb Deep
+      - 2Pac
+      - A Tribe Called Quest
+      - Souls of Mischief
+      - Gang Starr
+      - "Pete Rock & CL Smooth"
+      - Nas
+      - De La Soul
+      - Digable Planets
+      - Wu-Tang Clan
+      - Slum Village
+    spotify_anchor_seeds:
+      - "The Pharcyde - Passin' Me By"
+      - "The Pharcyde - Oh Shit"
+      - "The Pharcyde - Drop"
+      - "Mobb Deep - Shook Ones, Pt. II"
+      - "2Pac - Changes"
+      - "A Tribe Called Quest - Electric Relaxation"
+      - "Souls of Mischief - 93 'Til Infinity"
+      - "Gang Starr - Mass Appeal"
+      - "Pete Rock & CL Smooth - They Reminisce Over You (T.R.O.Y.)"
+      - "De La Soul - Stakes Is High"
+      - "Digable Planets - Rebirth of Slick (Cool Like Dat)"
+      - "Nas - The World Is Yours"
+    pes_anchors: []
+    emily_anchors: []
+    discovery_queries: []
+    max_popularity_views: 500000000
+    exploration_rate: 1.0
+
+  - station_id: lofi_jazz_sampling
+    name: チル・Lo-Fi ＆ 元ネタ
+    vibe: Nujabes系ジャジービーツ・メロウソウル・哀愁元ネタ
+    region_policy: mixed
+    target_theory_vector:
+      T1: 0.96
+      T2: 0.84
+      T3: 0.91
+      T4: 0.68
+      T5: 0.72
+    bpm_zones:
+      - "72-94"
+    theory_archetypes:
+      - jazzy_lofi_maj7_loop
+      - melancholic_minor_loop
+      - dorian_dual_axis
+    seed_tags:
+      - lo-fi hip hop
+      - jazz hop
+      - jazzy hip hop
+      - mellow soul
+      - instrumental hip hop
+      - soul sampling
+    seed_artists:
+      - Nujabes
+      - Uyama Hiroto
+      - J Dilla
+      - Haruka Nakamura
+      - GREEN ASSASSIN DOLLAR
+      - Elisa
+      - FreeStyle
+      - Mac Ayres
+      - PinkPantheress
+      - Fat Jon
+      - Nomak
+      - DJ Okawari
+      - Bop Alloy
+    spotify_anchor_seeds:
+      - "Nujabes - Feather"
+      - "Nujabes - Luv(sic) pt.2"
+      - "Nujabes - Latitude -remix"
+      - "Uyama Hiroto - Vision Eyes"
+      - "J Dilla - So Far to Go"
+      - "Haruka Nakamura - Lamp"
+      - "GREEN ASSASSIN DOLLAR - Be Alright"
+      - "Elisa - Eppure Sentire (Un Senso Di Te)"
+      - "FreeStyle - Y"
+      - "Mac Ayres - Easy"
+      - "PinkPantheress - Mosquito"
+      - "DJ Okawari - Luv Letter"
     pes_anchors: []
     emily_anchors: []
     discovery_queries: []
