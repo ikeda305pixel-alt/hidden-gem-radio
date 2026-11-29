@@ -1478,5 +1478,131 @@ def test_lofi_jazz_sampling_allows_pure_instrumentals_while_blocking_covers_kara
     assert "VID_LOFI_1H" not in vids
 
 
+def test_p1_allow_instrumental_syncs_strengthened_slop_filter_and_propagates_to_alt_finder(
+    tmp_path: Path,
+) -> None:
+    # 1. Pure instrumental allowed, while orgel/lullaby/music box/弾き語り/fingerstyle are rejected
+    inst_ok = {
+        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+        "title": "Aruarian Dance (Instrumental)",
+        "artists": [{"name": "Nujabes", "id": "UC_NUJ"}],
+        "album": {"name": "Samurai Champloo"},
+    }
+    assert is_slop_or_unofficial(inst_ok, allow_instrumental=True) is False
+
+    for bad_title in (
+        "Nujabes オルゴール",
+        "Lofi Lullaby",
+        "Music Box Ver",
+        "Feather 弾き語り",
+        "Aruarian Dance Fingerstyle",
+        "Nujabes Speed-Up",
+    ):
+        bad_item = {
+            "videoType": "MUSIC_VIDEO_TYPE_ATV",
+            "title": bad_title,
+            "artists": [{"name": "Cover Channel", "id": "UC_COV"}],
+            "album": {"name": "Single"},
+        }
+        assert is_slop_or_unofficial(bad_item, allow_instrumental=True) is True, f"Should reject: {bad_title}"
+
+    # 2. dig_station for lofi_jazz_sampling propagates allow_instrumental=True into find_embeddable_alternative
+    alt_calls: list[dict[str, Any]] = []
+
+    class FakeYTLofiUnembeddable:
+        def search(self, query: str, filter: str = "songs", limit: int = 8):
+            _ = (filter, limit)
+            if "nujabes" in query.lower():
+                return [
+                    {
+                        "videoId": "SEED_NUJ_EMB",
+                        "title": "Feather",
+                        "artists": [{"name": "Nujabes", "id": "UC_NUJ"}],
+                        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+                        "resultType": "song",
+                        "duration": "2:55",
+                        "views": "20M",
+                    }
+                ]
+            return []
+
+        def get_watch_playlist(self, videoId: str, radio: bool = True, limit: int = 25):
+            _ = (videoId, radio, limit)
+            return {
+                "tracks": [
+                    {
+                        "videoId": "VID_UNEMB_INST",
+                        "title": "Vision Eyes (Instrumental)",
+                        "artists": [{"name": "Uyama Hiroto", "id": "UC_UH"}],
+                        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+                        "length": "4:02",
+                        "views": "800K",
+                    }
+                ]
+            }
+
+        def get_artist(self, browseId: str):
+            _ = browseId
+            return {}
+
+    def oembed_reject(request: httpx.Request) -> httpx.Response:
+        _ = request
+        return httpx.Response(403, text="Forbidden")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(oembed_reject))
+    yt_adapter = YouTubeMusicAdapter(
+        client=FakeYTLofiUnembeddable(),
+        http_client=http_client,
+        check_embeddable=True,
+    )
+
+    def spy_alt_finder(
+        artist: str,
+        title: str,
+        *,
+        exclude_video_ids: set[str] | None = None,
+        allow_instrumental: bool = False,
+    ) -> tuple[TrackEntity, str] | None:
+        alt_calls.append(
+            {
+                "artist": artist,
+                "title": title,
+                "exclude_video_ids": exclude_video_ids,
+                "allow_instrumental": allow_instrumental,
+            }
+        )
+        return (
+            TrackEntity.build(
+                artist=artist,
+                title=title,
+                video_id="VID_ALT_INST_OK",
+                view_count=500_000,
+                duration_seconds=242,
+                source="youtube_music_omv",
+            ),
+            "omv",
+        )
+
+    yt_adapter.find_embeddable_alternative = spy_alt_finder  # type: ignore[method-assign]
+    db = RadioDatabase(tmp_path / "radio.db")
+    digger = CandidatePoolDigger(db=db, yt_adapter=yt_adapter)
+    st = StationConfig(
+        station_id="lofi_jazz_sampling",
+        name="チル・Lo-Fi ＆ 元ネタ",
+        region_policy="mixed",
+        seed_tags=["lo-fi hip hop", "instrumental hip hop"],
+        seed_artists=["Nujabes"],
+        spotify_anchor_seeds=["Nujabes - Feather"],
+    )
+    try:
+        res = digger.dig_station(st, target_pool_size=10)
+        assert res["replaced_omv"] == 1
+        assert len(alt_calls) == 1
+        assert alt_calls[0]["allow_instrumental"] is True
+    finally:
+        yt_adapter.close()
+
+
+
 
 

@@ -140,12 +140,13 @@ _SLOP_TITLE_RE = re.compile(
 )
 _SLOP_TITLE_ALLOW_INST_RE = re.compile(
     r"(?:\b(?:ai\s*generated|suno|udio|type\s*beat|free\s*beat|1\s*hour|slowed|reverb|"
-    r"nightcore|sped\s*up|spedup|karaoke|cover|off\s*vocal|full\s*album|loop\s*1h|8d\s*audio|"
+    r"nightcore|sped[\s\-]*up|speed[\s\-]*up|karaoke|cover|off\s*vocal|full\s*album|loop\s*1h|8d\s*audio|"
+    r"fingerstyle|tribute|unplugged|mashup|bootleg|music\s*box|orgel|lullaby|"
     r"piano\s*(?:ver\.?|version|cover|arr(?:angement)?)|"
     r"acoustic\s*(?:ver\.?|version|cover|session)|"
     r"live\s+(?:at|from|in|ver\.?|version|session|performance|concert))\b|"
     r"[\(\[\-–—]\s*(?:live|concert|acoustic|piano|cover|karaoke|off\s*vocal)\b|"
-    r"(?:歌ってみた|弾いてみた|カバー|カラオケ|オフボーカル|"
+    r"(?:歌ってみた|弾いてみた|弾き語り|カバー|カラオケ|オフボーカル|オルゴール|吹奏楽|合唱|ボカロカバー|"
     r"(?:ピアノ|アコースティック|ライブ|コンサート)(?:ver|バージョン|版|カバー|演奏)?))",
     re.IGNORECASE,
 )

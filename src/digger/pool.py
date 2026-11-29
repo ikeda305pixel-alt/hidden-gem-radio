@@ -238,6 +238,9 @@ class CandidatePoolDigger:
             familiar_artists.update(_expand_artist_exclusion_tokens(raw_a))
 
         is_western_only = station.region_policy == "western_only"
+        allow_inst = (station.station_id == "lofi_jazz_sampling") or any(
+            "instrumental" in t or "lo-fi" in t or "lofi" in t for t in station.seed_tags
+        )
         if is_western_only:
             purger = getattr(self.db, "purge_japanese_unheard_for_station", None)
             if callable(purger):
@@ -349,9 +352,6 @@ class CandidatePoolDigger:
 
             # 1. Watch Playlist Radio neighborhood (tighter window on western_only to avoid JP radio drift)
             watch_limit = 12 if is_western_only else 25
-            allow_inst = (station.station_id == "lofi_jazz_sampling") or any(
-                "instrumental" in t or "lo-fi" in t or "lofi" in t for t in station.seed_tags
-            )
             try:
                 related = self.yt.get_related_tracks(
                     seed_vid,
@@ -496,11 +496,20 @@ class CandidatePoolDigger:
                 alt_result = None
                 if callable(alt_finder) and alt_searches_used < alt_search_cap:
                     alt_searches_used += 1
-                    alt_result = alt_finder(
-                        track.artist,
-                        track.title,
-                        exclude_video_ids=known_vids | blacklisted_vids | seen_seed_vids | persisted_vids,
-                    )
+                    exclude_ids = known_vids | blacklisted_vids | seen_seed_vids | persisted_vids
+                    try:
+                        alt_result = alt_finder(
+                            track.artist,
+                            track.title,
+                            exclude_video_ids=exclude_ids,
+                            allow_instrumental=allow_inst,
+                        )
+                    except TypeError:
+                        alt_result = alt_finder(
+                            track.artist,
+                            track.title,
+                            exclude_video_ids=exclude_ids,
+                        )
 
                 if alt_result is None:
                     skipped_unembeddable += 1
