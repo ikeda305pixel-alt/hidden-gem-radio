@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 from typing import Any
 
 from src.adapters.deezer import DeezerClient
@@ -37,6 +38,53 @@ from src.models import (
 from src.recommender.audio_mir import AudioMIRExtractor
 
 logger = logging.getLogger(__name__)
+
+# Indivisible band/duo names containing &, +, ,, or / that must NOT be split into unrelated solo tokens
+_INDIVISIBLE_BAND_NAMES: frozenset[str] = frozenset(
+    {
+        "earth wind fire",
+        "above beyond",
+        "florence the machine",
+        "chase status",
+        "simon garfunkel",
+        "hall oates",
+        "mumford sons",
+        "belle sebastian",
+        "kool the gang",
+        "sly the family stone",
+        "polo pan",
+        "ac dc",
+        "brooks dunn",
+        "dan shay",
+        "angus julia stone",
+        "crosby stills nash",
+        "bob marley the wailers",
+        "tom petty the heartbreakers",
+        "nick cave the bad seeds",
+        "echo the bunnymen",
+        "siouxsie the banshees",
+        "fitz and the tantrums",
+        "of monsters and men",
+    }
+)
+_EXPLICIT_COLLAB_RE = re.compile(
+    r"(?:\b(?:feat|ft|vs)\.?(?=\s|$)|\b(?:featuring|with)\b|\s+x\s+|×)",
+    re.IGNORECASE,
+)
+
+
+def _expand_artist_exclusion_tokens(raw_artist: str) -> set[str]:
+    """Expand artist string into exclusion tokens while keeping indivisible band/duo names intact."""
+    tokens: set[str] = set()
+    full_norm = normalize_artist(raw_artist)
+    if full_norm:
+        tokens.add(full_norm)
+    if full_norm in _INDIVISIBLE_BAND_NAMES and not _EXPLICIT_COLLAB_RE.search(raw_artist or ""):
+        return tokens
+    for tok in split_artist_credits(raw_artist):
+        if tok:
+            tokens.add(tok)
+    return tokens
 
 
 def _parse_anchor(anchor: str) -> tuple[str, str]:
@@ -184,14 +232,10 @@ class CandidatePoolDigger:
         known_vids = set(known_video_ids or set())
         skip_keys = set(known_track_keys or set())
 
-        # Expand combined credits (e.g. "Chrystal & NOTION" -> {"chrystal", "notion"}) in familiar artists
+        # Expand combined credits (e.g. "Chrystal & NOTION" -> {"chrystal", "notion"}) while keeping indivisible bands intact
         familiar_artists: set[str] = set()
         for raw_a in known_familiar_artists or set():
-            full_norm = normalize_artist(raw_a)
-            if full_norm:
-                familiar_artists.add(full_norm)
-            for tok in split_artist_credits(raw_a):
-                familiar_artists.add(tok)
+            familiar_artists.update(_expand_artist_exclusion_tokens(raw_a))
 
         is_western_only = station.region_policy == "western_only"
         if is_western_only:
@@ -217,11 +261,7 @@ class CandidatePoolDigger:
         seed_artist_tokens: set[str] = set()
         for q_artist, _q_title, seed_label, _q_arch in seed_plan:
             for raw_seed_name in (q_artist, seed_label):
-                norm_s = normalize_artist(raw_seed_name)
-                if norm_s:
-                    seed_artist_tokens.add(norm_s)
-                for tok in split_artist_credits(raw_seed_name):
-                    seed_artist_tokens.add(tok)
+                seed_artist_tokens.update(_expand_artist_exclusion_tokens(raw_seed_name))
 
         # Resolve official seed songs (and artist browseIds) via filter="songs"
         resolved_seeds: list[tuple[str, str, str | None, str | None]] = []
@@ -266,10 +306,7 @@ class CandidatePoolDigger:
                 if tr.video_id in blacklisted_vids and not embed_check_enabled:
                     skipped_known += 1
                     continue
-                a_norm = normalize_artist(tr.artist)
-                artist_tokens = set(split_artist_credits(tr.artist))
-                if a_norm:
-                    artist_tokens.add(a_norm)
+                artist_tokens = _expand_artist_exclusion_tokens(tr.artist)
                 if artist_tokens & blocked_artists:
                     skipped_blocked += 1
                     continue
