@@ -2,3 +2,4 @@ run_id	timestamp	commit	selection_score	holdout_score	delta	noise_f1	ndcg5	routi
 run_0	2026-11-29T04:54:22Z	4320f22	0.710528	0.637351	+0.000000	0.470588	1.000000	0.766071	0.548333	0.800000	True	baseline	Initial baseline on main (immutable harness locked)
 run_1	2026-11-29T04:57:12Z	76dc897	0.832881	0.845684	+0.122353	0.960000	1.000000	0.766071	0.548333	0.800000	True	keep	H1(youtube.py): expand _SLOP_TITLE_RE, reject null-view UGC on western_only, and filter Romanized JP idol groups
 run_2	2026-11-29T04:58:39Z	ae9f086	0.923214	0.936017	+0.090333	0.960000	1.000000	0.766071	1.000000	0.800000	True	keep	H2(bandit.py): enforce zero consecutive same-seed, balanced per-seed batch cap, and accurate exploit/explore labeling
+run_3	2026-11-29T05:00:32Z	a4a1e9a	0.970000	0.975000	+0.046786	0.960000	1.000000	1.000000	1.000000	0.800000	True	keep	H3(history_importer.py): expand UKG/2-step, EDM, JP hip-hop, and Romanized J-Pop artist lexicons for 8-station routing
