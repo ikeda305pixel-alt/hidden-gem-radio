@@ -117,6 +117,8 @@ _JP_HIPHOP_ARTISTS = {
     "punpee", "stuts", "仙人掌", "kandytown", "keiju", "io", "ozworld", "red eye",
     "jin dogg", "guca owl", "rykeydaddydirty", "anarchy", "norikiyo",
     "salu", "kohjiya", "dahlia", "mari", "百足", "韻マン", "mcニガリ", "r指定",
+    "daichi yamamoto", "kvi baba", "hideyoshi", "gottz", "mud", "vava",
+    "elle teresa", "candee", "campanella", "issugi", "seeda", "nujabes", "shing02",
 }
 _JP_HIPHOP_KW_RE = re.compile(
     r"(?:ラップ|ヒップホップ|フリースタイル|サイファー|ストリート|ビーフ|ラップスタア|"
@@ -143,6 +145,10 @@ _UKG_BASS_ARTISTS = {
     "oppidan", "disclosure", "mph", "bicep", "fred again", "barry can t swim",
     "eliza rose", "joy anonymous", "p rallel", "salute", "overmono", "nia archives",
     "higgo", "badger", "dj ez", "mj cole", "todd edwards", "craig david",
+    "silva bumpa", "main phase", "bklava", "soul mass transit system",
+    "piri tommy", "piri", "tommy villiers", "dj q", "bakey", "breaka",
+    "flava d", "royal t", "wookie", "zed bias", "artful dodger", "my nu leng",
+    "dr dubplate", "bullet tooth", "prozak", "o flynn", "el b",
 }
 _UKG_BASS_KW_RE = re.compile(
     r"\b(?:ukg|uk\s*garage|2-?step|speed\s*garage|bassline|bass\s*house|future\s*garage|garage\s*house|notion\s+remix)\b",
@@ -156,7 +162,8 @@ _EDM_ARTISTS = {
     "marshmello", "fisher", "peggy gou", "kaytranada", "sub focus", "chase status",
     "bonobo", "caribou", "flume", "odesza", "illenium", "porter robinson", "madeon",
     "galantis", "alan walker", "david guetta avicii", "diplo", "dom dolla", "john summit",
-    "gryffin", "showtek",
+    "gryffin", "showtek", "eric prydz", "deadmau5", "kaskade", "lane 8", "rufus du sol",
+    "above beyond", "hardwell", "afrojack", "nicky romero", "oliver heldens", "meduza",
     "bakermat", "la roux", "gamper dadoni", "snakehips", "dj snake", "daddy yankee",
     "flo rida", "ellie goulding", "dua lipa", "justin bieber", "mike perry",
     "sam smith", "kim petras", "chris brown", "rihanna", "elite force", "data",
@@ -215,6 +222,10 @@ _JPOP_CITYPOP_ARTISTS = {
     "mariya takeuchi", "yumi matsutoya", "miki matsubara", "toshiki kadomatsu",
     "anri", "taeko onuki", "spitz", "mr children", "mrs green apple", "back number",
     "aimyon", "iri", "daoko", "natori", "perfume", "radwimps", "bump of chicken",
+    "yorushika", "zutomayo", "aimer", "eve", "lisa", "casiopea", "t square",
+    "one ok rock", "asian kung fu generation", "sekai no owari", "milet", "yama",
+    "yuuri", "tani yuuki", "meiko nakahara", "junko ohashi", "takako mamiya",
+    "omega tribe", "masayoshi takanaka", "ryuichi sakamoto", "mondo grosso", "lamp",
 }
 
 
