@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_CONSECUTIVE_MPV_ERRORS = 5
+MAX_ONLINE_RESOLVE_RETRIES = 2
 MAX_UNIX_SOCKET_PATH_BYTES = 96
 TERMUX_AO_PRIORITY = "audiotrack,opensles,aaudio,pulse"
 STALL_FREEZE_TIMEOUT_SEC = 12.0
@@ -134,6 +135,7 @@ class MpvLocalPlayer:
         self._last_progress_mono: float = 0.0
         self._last_observed_pos: float = -1.0
         self._stall_triggered_gen: int = -1
+        self._error_message: str | None = None
         self._shutdown_called = False
 
         atexit.register(self.shutdown)
@@ -157,6 +159,7 @@ class MpvLocalPlayer:
                 "position_sec": round(float(self._position_sec), 2),
                 "duration_sec": round(float(self._duration_sec), 2),
                 "queue_preview": [dict(t) for t in self._queue_preview[:5]],
+                "error_message": self._error_message,
             }
 
     def _build_mpv_spawn_cmd(self) -> list[str]:
@@ -491,7 +494,7 @@ class MpvLocalPlayer:
         station_id: str,
         exclude_ids: set[str],
     ) -> tuple[str, dict[str, Any]] | None:
-        """Select a cached unheard track (current station first, then other stations)."""
+        """Select a cached unheard track strictly within the current station (never cross-station)."""
         if self.audio_cache is None:
             return None
         if self._cached_tracks_provider is not None:
@@ -501,6 +504,8 @@ class MpvLocalPlayer:
                 logger.debug("Cached fallback provider failed: %s", exc)
                 cands = []
             for fb_sid, fb_track in cands:
+                if str(fb_sid) != str(station_id):
+                    continue
                 fb_vid = str(fb_track.get("video_id") or "").strip()
                 fb_tid = str(fb_track.get("track_id") or "").strip()
                 if not fb_vid or fb_vid in exclude_ids or fb_tid in exclude_ids:
@@ -556,28 +561,77 @@ class MpvLocalPlayer:
         target_url, http_headers, is_local = self._resolve_stream_info(vid, force_refresh=force_refresh)
         resume_pos = float(start_sec) if (start_sec is not None and float(start_sec) > 1.0) else None
 
-        # Offline / weak-signal failover: switch seamlessly to a cached unheard track when resolve fails
+        # On resolution failure: try up to 2 alternate candidates from the SAME station,
+        # then same-station offline cache, else stop safely without switching stations.
         if target_url is None:
-            exclude = {x for x in (vid, str(track.get("track_id") or "")) if x}
-            fb = self._pick_offline_fallback_track(station_id, exclude)
+            tried_ids = {x for x in (vid, str(track.get("track_id") or "")) if x}
+            for _ in range(MAX_ONLINE_RESOLVE_RETRIES):
+                with self._state_lock:
+                    if self._user_stopped or not self._active or self._load_generation != expected_gen:
+                        return False
+                alt_track = self._pick_next_track(station_id, tried_ids, allow_empty_fallback=False)
+                if alt_track is None:
+                    break
+                alt_vid = str(alt_track.get("video_id") or "").strip()
+                alt_tid = str(alt_track.get("track_id") or "").strip()
+                if alt_vid:
+                    tried_ids.add(alt_vid)
+                if alt_tid:
+                    tried_ids.add(alt_tid)
+                if not alt_vid:
+                    continue
+                alt_url, alt_headers, alt_local = self._resolve_stream_info(alt_vid, force_refresh=False)
+                if alt_url is not None:
+                    logger.info(
+                        "Stream resolve retry succeeded on same station %s: %s -> %s",
+                        station_id,
+                        vid,
+                        alt_vid,
+                    )
+                    track = alt_track
+                    target_url = alt_url
+                    http_headers = alt_headers
+                    is_local = alt_local
+                    resume_pos = None
+                    break
+
+        if target_url is None:
+            fb = self._pick_offline_fallback_track(station_id, tried_ids)
             if fb is not None and self.audio_cache is not None:
                 fb_station_id, fb_track = fb
-                fb_local = self.audio_cache.get_cached_path(str(fb_track.get("video_id") or ""))
-                if fb_local is not None:
-                    logger.info(
-                        "Offline failover: %s unresolvable -> playing cached %s (%s)",
-                        vid,
-                        fb_track.get("video_id"),
-                        fb_station_id,
-                    )
-                    station_id = fb_station_id
-                    track = fb_track
-                    target_url = str(fb_local)
-                    http_headers = {}
-                    is_local = True
-                    resume_pos = None
-            if target_url is None:
-                target_url = f"{self.api_base_url}/api/audio/{vid}"
+                if str(fb_station_id) == str(station_id):
+                    fb_local = self.audio_cache.get_cached_path(str(fb_track.get("video_id") or ""))
+                    if fb_local is not None:
+                        logger.info(
+                            "Offline failover: %s unresolvable -> playing cached %s (same station %s)",
+                            vid,
+                            fb_track.get("video_id"),
+                            fb_station_id,
+                        )
+                        track = fb_track
+                        target_url = str(fb_local)
+                        http_headers = {}
+                        is_local = True
+                        resume_pos = None
+
+        if target_url is None:
+            with self._control_lock:
+                with self._state_lock:
+                    if self._user_stopped or not self._active or self._load_generation != expected_gen:
+                        return False
+                    self._active = False
+                    self._user_stopped = True
+                    self._paused = False
+                    self._station_id = station_id
+                    self._load_generation += 1
+                    self._error_message = "再生URLの取得に失敗し、現在局のオフライン在庫もありません"
+                self._send_command(["stop"], wait_reply=False)
+            logger.warning(
+                "Stopped playback on station %s: stream resolution failed after %d retries and offline cache is empty",
+                station_id,
+                MAX_ONLINE_RESOLVE_RETRIES,
+            )
+            return False
 
         with self._control_lock:
             with self._state_lock:
@@ -589,6 +643,7 @@ class MpvLocalPlayer:
                 self._current_track = dict(track)
                 self._active = True
                 self._paused = False
+                self._error_message = None
                 self._position_sec = resume_pos if resume_pos is not None else 0.0
                 self._duration_sec = float(track.get("duration_seconds") or 0.0)
                 self._last_observed_pos = resume_pos if resume_pos is not None else 0.0
@@ -629,7 +684,13 @@ class MpvLocalPlayer:
         if vids:
             self.audio_resolver.prefetch_many(vids, limit=3)
 
-    def _pick_next_track(self, station_id: str, exclude_ids: set[str]) -> dict[str, Any] | None:
+    def _pick_next_track(
+        self,
+        station_id: str,
+        exclude_ids: set[str],
+        *,
+        allow_empty_fallback: bool = True,
+    ) -> dict[str, Any] | None:
         with self._state_lock:
             while self._queue_preview:
                 cand = self._queue_preview.pop(0)
@@ -638,7 +699,7 @@ class MpvLocalPlayer:
         if self._next_tracks_provider is None:
             return None
         items = self._next_tracks_provider(station_id, 4, exclude_ids) or []
-        if not items:
+        if not items and allow_empty_fallback:
             # 1-track fallback: retry without exclude
             items = self._next_tracks_provider(station_id, 4, set()) or []
         if not items:
@@ -707,6 +768,7 @@ class MpvLocalPlayer:
                     logger.warning("mpv hit %d consecutive stall/errors; stopping safely", self._consecutive_errors)
                     self._active = False
                     self._user_stopped = True
+                    self._error_message = "再生エラーが続いたため停止しました（通信状態を確認してください）"
                     return
 
         if should_retry_same and frozen_track is not None and frozen_vid:
@@ -752,6 +814,7 @@ class MpvLocalPlayer:
                     logger.warning("mpv hit %d consecutive errors; stopping safely", self._consecutive_errors)
                     self._active = False
                     self._user_stopped = True
+                    self._error_message = "再生エラーが続いたため停止しました（通信状態を確認してください）"
                     return
 
         exclude = set()
@@ -799,6 +862,7 @@ class MpvLocalPlayer:
             self._user_stopped = False
             self._active = True
             self._paused = False
+            self._error_message = None
             self._consecutive_errors = 0
             self._retried_error_vids.clear()
             self._stall_retries_by_video.clear()
@@ -822,6 +886,7 @@ class MpvLocalPlayer:
                 self._user_stopped = True
                 self._active = False
                 self._paused = False
+                self._error_message = None
                 self._load_generation += 1
                 self._position_sec = 0.0
             self._send_command(["stop"], wait_reply=False)
@@ -864,6 +929,7 @@ class MpvLocalPlayer:
                 self._user_stopped = False
                 self._active = bool(target_station)
                 self._paused = False
+                self._error_message = None
                 self._consecutive_errors = 0
                 self._retried_error_vids.clear()
                 if ev == "BAD":

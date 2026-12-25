@@ -379,7 +379,7 @@ def test_mpv_local_first_skips_resolver_and_fails_over_offline(tmp_path: Path) -
         assert loads[1][1] == str(cached_file_a.resolve())
         assert mpv.get_state()["track"]["video_id"] == "CACHED_VID1"
 
-        # 3. Cross-station fallback when current station has no cached tracks
+        # 3. Cross-station fallback MUST be rejected when current station has no cached tracks
         mpv.play(
             "s2",
             track={
@@ -390,13 +390,28 @@ def test_mpv_local_first_skips_resolver_and_fails_over_offline(tmp_path: Path) -
                 "duration_seconds": 200,
             },
         )
+        time.sleep(0.1)
+        assert len(ipc.get_commands("loadfile")) == 2
+        st_s2 = mpv.get_state()
+        assert st_s2["station_id"] == "s2"
+        assert st_s2["stopped"] is True
+        assert st_s2["active"] is False
+        assert bool(st_s2["error_message"]) is True
+
+        # 4. EOF COMPLETE immediately deletes cached file from disk (play CACHED_VID2 explicitly on s1)
+        mpv.play(
+            "s1",
+            track={
+                "track_id": "trk_cached_b",
+                "video_id": "CACHED_VID2",
+                "artist": "Cross Artist",
+                "title": "Offline Song B",
+                "duration_seconds": 210,
+            },
+        )
         assert _wait_until(lambda: len(ipc.get_commands("loadfile")) == 3)
         loads = ipc.get_commands("loadfile")
         assert loads[2][1] == str(cached_file_b.resolve())
-        assert mpv.get_state()["station_id"] == "s1"
-        assert mpv.get_state()["track"]["video_id"] == "CACHED_VID2"
-
-        # 4. EOF COMPLETE immediately deletes cached file from disk
         ipc.emit_event({"event": "end-file", "reason": "eof"})
         assert _wait_until(lambda: cache.get_cached_path("CACHED_VID2") is None)
     finally:
@@ -839,4 +854,133 @@ def test_prefetch_endpoint_and_local_player_sync_active_station_priority(tmp_pat
         rt.prefetch_worker.stop()
         mpv.shutdown()
         ipc.close()
+
+
+def test_offline_failover_never_switches_to_other_station_and_retries_two_same_station_candidates(
+    tmp_path: Path,
+) -> None:
+    """When fast_furious_drive has 0 cached tracks and online resolve fails:
+    1) Try initial + up to 2 alternate candidates from fast_furious_drive.
+    2) Never switch to pes_passion_groove even if pes_passion_groove has cached files.
+    3) Stop cleanly with error_message when all retries fail and station cache is empty.
+    4) If a same-station retry candidate succeeds online, play it without stopping.
+    """
+    cache_dir = tmp_path / "no_cross_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    for vid in ("PES_CACHE_01", "PES_CACHE_02"):
+        (cache_dir / f"{vid}.m4a").write_bytes(b"CACHED_PES_AUDIO_" * 50)
+
+    resolve_calls: list[str] = []
+    mode: dict[str, Any] = {"succeed_vids": set()}
+
+    def fake_extract(vid: str) -> CachedAudioStream | None:
+        resolve_calls.append(vid)
+        if vid in mode["succeed_vids"]:
+            return CachedAudioStream(
+                video_id=vid,
+                url=f"https://cdn.example/{vid}.m4a",
+                mime_type="audio/mp4",
+                expires_at=time.time() + 1800,
+            )
+        return None
+
+    resolver = AudioStreamResolver(extractor=fake_extract)
+    cache = OfflineAudioCache(cache_dir=cache_dir, audio_resolver=resolver)
+    sock_path = tmp_path / "mpv_no_cross.sock"
+    ipc = _FakeMpvIPCServer(sock_path)
+
+    def _connect(path: Path) -> socket.socket:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(str(path))
+        s.settimeout(0.2)
+        return s
+
+    mpv = MpvLocalPlayer(
+        audio_resolver=resolver,
+        audio_cache=cache,
+        socket_path=sock_path,
+        ipc_connector=_connect,
+        spawn_process=False,
+    )
+    app = create_app(
+        db_path=tmp_path / "radio.db",
+        stations_path=PROJECT_ROOT / "config" / "stations.yaml",
+        model_dir=tmp_path / "models",
+        auto_dig=False,
+        audio_resolver=resolver,
+        audio_cache=cache,
+        mpv_player=mpv,
+        auto_prefetch=False,
+    )
+    rt = app.state.runtime
+    db: RadioDatabase = rt.db
+
+    for idx in range(1, 5):
+        db.upsert_track(
+            "fast_furious_drive",
+            TrackEntity.build(
+                artist=f"FF Offline Artist {idx}",
+                title=f"FF Offline Song {idx}",
+                video_id=f"FF_OFF_{idx:02d}",
+                duration_seconds=185,
+                source="watch_playlist",
+            ),
+        )
+    for idx in range(1, 3):
+        db.upsert_track(
+            "pes_passion_groove",
+            TrackEntity.build(
+                artist=f"PES Cached Artist {idx}",
+                title=f"PES Cached Song {idx}",
+                video_id=f"PES_CACHE_{idx:02d}",
+                duration_seconds=195,
+                source="watch_playlist",
+            ),
+        )
+
+    try:
+        # Provider itself MUST return empty for fast_furious_drive (never cross-station pes_passion_groove)
+        assert rt._mpv_cached_fallback_tracks("fast_furious_drive", set()) == []
+
+        # Scenario A: all online resolves fail -> tries 3 distinct FF tracks, NEVER loads PES cache, stops cleanly
+        st_a = mpv.play("fast_furious_drive")
+        assert len(resolve_calls) == 3, f"Expected initial + 2 retries (3 total), got {resolve_calls}"
+        assert len(set(resolve_calls)) == 3
+        assert all(vid.startswith("FF_OFF_") for vid in resolve_calls)
+        assert ipc.get_commands("loadfile") == []
+        assert st_a["station_id"] == "fast_furious_drive"
+        assert st_a["stopped"] is True
+        assert st_a["active"] is False
+        assert st_a["error_message"]
+
+        # Scenario B: 1st resolve fails, 2nd same-station candidate succeeds online -> plays seamlessly
+        resolve_calls.clear()
+        mode["succeed_vids"] = {"FF_OFF_02", "FF_OFF_03", "FF_OFF_04"}
+        st_b = mpv.play(
+            "fast_furious_drive",
+            track={
+                "track_id": "trk_ff_initial",
+                "video_id": "FF_OFF_01",
+                "artist": "FF Offline Artist 1",
+                "title": "FF Offline Song 1",
+                "duration_seconds": 185,
+            },
+        )
+        assert resolve_calls[0] == "FF_OFF_01"
+        assert st_b["track"] is not None
+        recovered_vid = st_b["track"]["video_id"]
+        assert recovered_vid.startswith("FF_OFF_") and recovered_vid != "FF_OFF_01"
+        assert resolve_calls[1] == recovered_vid
+        assert _wait_until(lambda: len(ipc.get_commands("loadfile")) == 1)
+        loads = ipc.get_commands("loadfile")
+        assert recovered_vid in loads[0][1]
+        assert st_b["station_id"] == "fast_furious_drive"
+        assert st_b["active"] is True
+        assert st_b["stopped"] is False
+        assert st_b["error_message"] is None
+    finally:
+        rt.prefetch_worker.stop()
+        mpv.shutdown()
+        ipc.close()
+
 

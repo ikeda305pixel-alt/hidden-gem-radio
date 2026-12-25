@@ -869,7 +869,7 @@
       renderQueue();
       updateAudioProgressUI(lpState.position_sec || 0, lpState.duration_sec || incomingTrack?.duration_seconds || 0);
       if (lpState.stopped || !lpState.active) {
-        setStatus("停止中");
+        setStatus(lpState.error_message ? `停止中: ${lpState.error_message}` : "停止中");
       } else if (lpState.paused) {
         setStatus("一時停止中（Termux直再生）");
       } else {

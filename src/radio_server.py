@@ -312,7 +312,7 @@ class RadioRuntime:
         station_id: str,
         exclude_ids: set[str],
     ) -> list[tuple[str, dict[str, Any]]]:
-        """Return cached unheard tracks for offline failover (current station first, then others)."""
+        """Return cached unheard tracks for offline failover strictly within the current station."""
         cached_vids = self.audio_cache.list_cached_video_ids()
         if not cached_vids:
             return []
@@ -328,20 +328,11 @@ class RadioRuntime:
                 exclude_canonical_keys=self.known_track_keys,
                 limit=10,
             )
-        if not rows:
-            rows = self.db.get_cached_unheard_candidates(
-                None,
-                cached_vids,
-                exclude_track_ids=eff_exclude,
-                exclude_canonical_keys=self.known_track_keys,
-                limit=10,
-            )
-            order = self.get_top_recent_stations(exclude_station_id=station_id, limit=20)
-            rank_map = {sid: idx for idx, sid in enumerate(order)}
-            rows.sort(key=lambda pair: rank_map.get(pair[0], 99))
 
         formatted: list[tuple[str, dict[str, Any]]] = []
         for fb_sid, tr in rows:
+            if fb_sid != station_id:
+                continue
             formatted.append(
                 (
                     fb_sid,
