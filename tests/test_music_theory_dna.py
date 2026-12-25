@@ -42,34 +42,34 @@ def test_music_theory_profile_yaml_defines_6_axes_and_5_exact_stations() -> None
 
     by_id = {s.station_id: s for s in stations}
     assert by_id["us_hiphop_bouncy"].target_theory_vector == {
-        "T1": 0.55, "T2": 0.90, "T3": 0.78, "T4": 0.50, "T5": 0.88,
+        "T1": 0.55, "T2": 0.91, "T3": 0.74, "T4": 0.54, "T5": 0.90,
     }
     assert by_id["japan_hiphop_street"].target_theory_vector == {
-        "T1": 0.65, "T2": 0.75, "T3": 0.82, "T4": 0.72, "T5": 0.85,
+        "T1": 0.64, "T2": 0.76, "T3": 0.85, "T4": 0.75, "T5": 0.86,
     }
     assert by_id["edm_dance_party"].target_theory_vector == {
-        "T1": 0.92, "T2": 0.80, "T3": 0.75, "T4": 0.88, "T5": 0.95,
+        "T1": 0.93, "T2": 0.76, "T3": 0.74, "T4": 0.91, "T5": 0.96,
     }
     assert by_id["ukg_bass_bounce"].target_theory_vector == {
-        "T1": 0.84, "T2": 0.96, "T3": 0.78, "T4": 0.76, "T5": 0.94,
+        "T1": 0.83, "T2": 0.97, "T3": 0.79, "T4": 0.72, "T5": 0.93,
     }
     assert by_id["melodic_rap_alt"].target_theory_vector == {
-        "T1": 0.78, "T2": 0.62, "T3": 0.70, "T4": 0.96, "T5": 0.84,
+        "T1": 0.76, "T2": 0.64, "T3": 0.72, "T4": 0.97, "T5": 0.86,
     }
     assert by_id["pes_passion_groove"].target_theory_vector == {
-        "T1": 0.88, "T2": 0.86, "T3": 0.85, "T4": 0.82, "T5": 0.88,
+        "T1": 0.85, "T2": 0.86, "T3": 0.82, "T4": 0.87, "T5": 0.90,
     }
     assert by_id["parisian_chic_disco"].target_theory_vector == {
-        "T1": 0.90, "T2": 0.84, "T3": 0.84, "T4": 0.78, "T5": 0.84,
+        "T1": 0.94, "T2": 0.85, "T3": 0.88, "T4": 0.72, "T5": 0.81,
     }
     assert by_id["jpop_citypop_groove"].target_theory_vector == {
-        "T1": 0.86, "T2": 0.80, "T3": 0.88, "T4": 0.82, "T5": 0.84,
+        "T1": 0.86, "T2": 0.82, "T3": 0.93, "T4": 0.80, "T5": 0.85,
     }
     assert by_id["old_school_hiphop"].target_theory_vector == {
-        "T1": 0.78, "T2": 0.95, "T3": 0.76, "T4": 0.74, "T5": 0.89,
+        "T1": 0.80, "T2": 0.95, "T3": 0.78, "T4": 0.70, "T5": 0.86,
     }
     assert by_id["lofi_jazz_sampling"].target_theory_vector == {
-        "T1": 0.96, "T2": 0.84, "T3": 0.91, "T4": 0.68, "T5": 0.72,
+        "T1": 0.96, "T2": 0.83, "T3": 0.92, "T4": 0.66, "T5": 0.70,
     }
     assert by_id["fast_furious_drive"].target_theory_vector == {
         "T1": 0.64, "T2": 0.97, "T3": 0.78, "T4": 0.88, "T5": 0.96,
@@ -80,6 +80,7 @@ def test_music_theory_profile_yaml_defines_6_axes_and_5_exact_stations() -> None
         assert st.spotify_anchor_seeds
         assert st.vibe
         assert st.region_policy in {"western_only", "japanese_only", "mixed"}
+        assert st.negative_style_keywords
     assert len(by_id["pes_passion_groove"].pes_anchors) == 12
     assert len(by_id["parisian_chic_disco"].emily_anchors) == 7
 

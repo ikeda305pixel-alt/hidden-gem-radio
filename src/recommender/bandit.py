@@ -83,6 +83,84 @@ _FAST_FURIOUS_LATIN_STYLE_RE = re.compile(
 )
 
 
+# Generalized per-station negative style keywords (synced with config/music_theory_profile.yaml)
+DEFAULT_STATION_NEGATIVE_STYLES: dict[str, tuple[str, ...]] = {
+    "pes_passion_groove": (
+        "heavy metal", "death metal", "hardstyle", "drill", "dubstep", "gabber", "enka", "lullaby", "chicano oldies",
+    ),
+    "parisian_chic_disco": (
+        "heavy metal", "death metal", "hardstyle", "drill", "dubstep", "screamo", "gangsta rap", "enka", "mariachi",
+    ),
+    "us_hiphop_bouncy": (
+        "hardstyle", "heavy metal", "death metal", "drill", "lullaby", "ambient", "classical", "enka", "opera",
+        "salsa", "mariachi",
+    ),
+    "japan_hiphop_street": (
+        "enka", "lullaby", "idol", "anime opening", "hardstyle", "heavy metal", "death metal", "classical", "mariachi",
+    ),
+    "edm_dance_party": (
+        "ukg", "uk garage", "2-step", "speed garage", "bassline", "lo-fi", "lofi", "boom bap",
+        "acoustic ballad", "ballad", "drill", "heavy metal", "death metal", "enka", "lullaby",
+    ),
+    "ukg_bass_bounce": (
+        "big room", "hardstyle", "trance", "dubstep", "riddim", "lo-fi", "lofi",
+        "acoustic ballad", "ballad", "heavy metal", "enka", "salsa", "mariachi",
+    ),
+    "melodic_rap_alt": (
+        "hardstyle", "salsa", "merengue", "bachata", "cumbia", "mariachi", "enka",
+        "happy hardcore", "gabber", "classical",
+    ),
+    "jpop_citypop_groove": (
+        "heavy metal", "death metal", "hardstyle", "drill", "dubstep", "screamo", "enka", "gabber", "chicano oldies",
+    ),
+    "old_school_hiphop": (
+        "hyperpop", "rage trap", "drill", "hardstyle", "dubstep", "edm", "big room", "trance",
+        "salsa", "mariachi", "enka", "lullaby",
+    ),
+    "lofi_jazz_sampling": (
+        "hardstyle", "dubstep", "big room", "edm", "drill", "heavy metal", "death metal",
+        "screamo", "gabber", "happy hardcore", "riddim",
+    ),
+    "fast_furious_drive": (
+        "salsa", "merengue", "bachata", "cumbia", "mariachi", "chicano oldies", "oldies", "hardstyle", "drill",
+    ),
+}
+
+_NEG_STYLE_REGEX_CACHE: dict[tuple[str, ...], re.Pattern[str]] = {}
+
+
+def _compile_negative_style_regex(keywords: list[str] | tuple[str, ...]) -> re.Pattern[str] | None:
+    cleaned = tuple(dict.fromkeys(str(k).strip().lower() for k in keywords if str(k).strip()))
+    if not cleaned:
+        return None
+    cached = _NEG_STYLE_REGEX_CACHE.get(cleaned)
+    if cached is not None:
+        return cached
+    parts: list[str] = []
+    for kw in cleaned:
+        if all(ord(ch) < 128 for ch in kw):
+            escaped = r"\s+".join(re.escape(tok) for tok in kw.split())
+            parts.append(rf"\b{escaped}\b")
+        else:
+            parts.append(re.escape(kw))
+    compiled = re.compile("(?:" + "|".join(parts) + ")", re.IGNORECASE)
+    _NEG_STYLE_REGEX_CACHE[cleaned] = compiled
+    return compiled
+
+
+def get_station_negative_style_regex(
+    station_id: str,
+    station_config: StationConfig | None = None,
+) -> re.Pattern[str] | None:
+    """Return compiled negative-style regex for a station (config keywords override defaults)."""
+    if station_config is not None and station_config.negative_style_keywords:
+        return _compile_negative_style_regex(station_config.negative_style_keywords)
+    default_kws = DEFAULT_STATION_NEGATIVE_STYLES.get(station_id)
+    if not default_kws:
+        return None
+    return _compile_negative_style_regex(default_kws)
+
+
 def score_fast_furious_bpm(bpm: float | None) -> float:
     """BPM sweet-spot adjustment for fast_furious_drive (90-108 peak, <=116 tolerance)."""
     if bpm is None or bpm <= 0.0:
@@ -101,6 +179,43 @@ def score_fast_furious_bpm(bpm: float | None) -> float:
     if val > 120.0:
         return -0.26
     return -0.26
+
+
+def score_station_bpm(
+    station_id: str,
+    bpm: float | None,
+    station_config: StationConfig | None = None,
+) -> float:
+    """Generalized per-station BPM zone fit adjustment (preserves exact fast_furious_drive curve)."""
+    if station_id == "fast_furious_drive":
+        return score_fast_furious_bpm(bpm)
+    if bpm is None or bpm <= 0.0 or station_config is None or not station_config.bpm_zones:
+        return 0.0
+    val = float(bpm)
+    min_dist: float | None = None
+    for zone in station_config.bpm_zones:
+        parts = str(zone).strip().split("-", 1)
+        if len(parts) != 2:
+            continue
+        try:
+            lo = float(parts[0].strip())
+            hi = float(parts[1].strip())
+        except ValueError:
+            continue
+        if lo > hi:
+            lo, hi = hi, lo
+        if lo <= val <= hi:
+            return 0.10
+        dist = min(abs(val - lo), abs(val - hi))
+        if min_dist is None or dist < min_dist:
+            min_dist = dist
+    if min_dist is None:
+        return 0.0
+    if min_dist <= 8.0:
+        return 0.02
+    if min_dist > 15.0:
+        return -0.14
+    return 0.0
 
 
 def classify_fast_furious_style(
@@ -780,14 +895,15 @@ class ContextualBanditRecommender:
                 ):
                     total_scores[idx] -= 0.18
 
-        # Fast & Furious Drive: BPM 90-108 sweet spot & negative-style penalty
-        if self.station_id == "fast_furious_drive":
-            for idx, track in enumerate(candidates):
-                eff_bpm = measured_bpms[idx] if measured_bpms[idx] is not None else track.deezer_bpm
-                bpm_adj = score_fast_furious_bpm(eff_bpm)
-                if bpm_adj != 0.0:
-                    total_scores[idx] += bpm_adj
-                    exploit_scores[idx] += bpm_adj
+        # Generalized per-station BPM zone fit & negative-style penalty (exact curve preserved for fast_furious_drive)
+        neg_re = get_station_negative_style_regex(self.station_id, self.station_config)
+        for idx, track in enumerate(candidates):
+            eff_bpm = measured_bpms[idx] if measured_bpms[idx] is not None else track.deezer_bpm
+            bpm_adj = score_station_bpm(self.station_id, eff_bpm, self.station_config)
+            if bpm_adj != 0.0:
+                total_scores[idx] += bpm_adj
+                exploit_scores[idx] += bpm_adj
+            if neg_re is not None:
                 meta_text = " ".join(
                     [
                         track.title or "",
@@ -797,7 +913,7 @@ class ContextualBanditRecommender:
                         track.seed_artist or "",
                     ]
                 )
-                if FAST_FURIOUS_NEGATIVE_STYLE_RE.search(meta_text):
+                if neg_re.search(meta_text):
                     total_scores[idx] -= 0.45
                     exploit_scores[idx] -= 0.45
 

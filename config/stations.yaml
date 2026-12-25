@@ -1,5 +1,5 @@
 meta:
-  generated_at: '2026-12-25T13:38:20.339403+00:00'
+  generated_at: '2026-12-25T13:48:42.496176+00:00'
   sources_used:
   - default_seed_fallback
   records_imported: 0
@@ -32,11 +32,11 @@ stations:
   vibe: 疾走・異国グルーヴ・青臭い高揚
   region_policy: western_only
   target_theory_vector:
-    T1: 0.88
+    T1: 0.85
     T2: 0.86
-    T3: 0.85
-    T4: 0.82
-    T5: 0.88
+    T3: 0.82
+    T4: 0.87
+    T5: 0.9
   bpm_zones:
   - 108-130
   - 160-172
@@ -82,6 +82,16 @@ stations:
   - Black Blood - A.I.E. (A Mwana)
   - Nina Zilli - 50mila
   - Babasónicos - Microdancing
+  negative_style_keywords:
+  - heavy metal
+  - death metal
+  - hardstyle
+  - drill
+  - dubstep
+  - gabber
+  - enka
+  - lullaby
+  - chicano oldies
 - station_id: parisian_chic_disco
   name: フランスおしゃん
   seed_tags:
@@ -107,11 +117,11 @@ stations:
   vibe: パリ街歩き・甘くて洒脱・軽やか
   region_policy: western_only
   target_theory_vector:
-    T1: 0.9
-    T2: 0.84
-    T3: 0.84
-    T4: 0.78
-    T5: 0.84
+    T1: 0.94
+    T2: 0.85
+    T3: 0.88
+    T4: 0.72
+    T5: 0.81
   bpm_zones:
   - 102-124
   theory_archetypes:
@@ -138,6 +148,16 @@ stations:
   - Bon Entendeur - Le temps est bon
   - Vendredi sur Mer - Le Lac
   - Therapie TAXI - Hit Sale
+  negative_style_keywords:
+  - heavy metal
+  - death metal
+  - hardstyle
+  - drill
+  - dubstep
+  - screamo
+  - gangsta rap
+  - enka
+  - mariachi
 - station_id: us_hiphop_bouncy
   name: US バウンス
   seed_tags:
@@ -164,10 +184,10 @@ stations:
   region_policy: western_only
   target_theory_vector:
     T1: 0.55
-    T2: 0.9
-    T3: 0.78
-    T4: 0.5
-    T5: 0.88
+    T2: 0.91
+    T3: 0.74
+    T4: 0.54
+    T5: 0.9
   bpm_zones:
   - 95-115
   - 125-160
@@ -200,6 +220,18 @@ stations:
   - Blanco Brown - The Git Up
   - Kent Jones - Don't Mind
   - Lil Nas X - HOLIDAY
+  negative_style_keywords:
+  - hardstyle
+  - heavy metal
+  - death metal
+  - drill
+  - lullaby
+  - ambient
+  - classical
+  - enka
+  - opera
+  - salsa
+  - mariachi
 - station_id: japan_hiphop_street
   name: 邦ラップ ストリート
   seed_tags:
@@ -223,11 +255,11 @@ stations:
   vibe: 国内シーン・哀愁と気合い・現場感
   region_policy: japanese_only
   target_theory_vector:
-    T1: 0.65
-    T2: 0.75
-    T3: 0.82
-    T4: 0.72
-    T5: 0.85
+    T1: 0.64
+    T2: 0.76
+    T3: 0.85
+    T4: 0.75
+    T5: 0.86
   bpm_zones:
   - 85-105
   - 130-158
@@ -242,6 +274,16 @@ stations:
   - JJJ - Babe
   pes_anchors:
   - Jabberloop x Soft Lipa - Dental Driller
+  negative_style_keywords:
+  - enka
+  - lullaby
+  - idol
+  - anime opening
+  - hardstyle
+  - heavy metal
+  - death metal
+  - classical
+  - mariachi
 - station_id: edm_dance_party
   name: ブチ上げ 4つ打ち
   seed_tags:
@@ -269,11 +311,11 @@ stations:
   vibe: 解放感・フェス・多幸感4つ打ち
   region_policy: western_only
   target_theory_vector:
-    T1: 0.92
-    T2: 0.8
-    T3: 0.75
-    T4: 0.88
-    T5: 0.95
+    T1: 0.93
+    T2: 0.76
+    T3: 0.74
+    T4: 0.91
+    T5: 0.96
   bpm_zones:
   - 120-132
   theory_archetypes:
@@ -307,6 +349,22 @@ stations:
   - Data - Aerius Light
   - The xx - Crystalized (Rory Phillips Remix)
   - Elite Force - The Law of Life
+  negative_style_keywords:
+  - ukg
+  - uk garage
+  - 2-step
+  - speed garage
+  - bassline
+  - lo-fi
+  - lofi
+  - boom bap
+  - acoustic ballad
+  - ballad
+  - drill
+  - heavy metal
+  - death metal
+  - enka
+  - lullaby
 - station_id: ukg_bass_bounce
   name: 跳ねUKG ＆ ベース
   seed_tags:
@@ -333,11 +391,11 @@ stations:
   vibe: 2ステップ・深夜グルーヴ・跳ねベース
   region_policy: western_only
   target_theory_vector:
-    T1: 0.84
-    T2: 0.96
-    T3: 0.78
-    T4: 0.76
-    T5: 0.94
+    T1: 0.83
+    T2: 0.97
+    T3: 0.79
+    T4: 0.72
+    T5: 0.93
   bpm_zones:
   - 128-140
   theory_archetypes:
@@ -355,6 +413,20 @@ stations:
   - Fred again.. - Delilah (pull me out of this)
   - Bicep - Glue
   - Barry Can't Swim - Sunsleeper
+  negative_style_keywords:
+  - big room
+  - hardstyle
+  - trance
+  - dubstep
+  - riddim
+  - lo-fi
+  - lofi
+  - acoustic ballad
+  - ballad
+  - heavy metal
+  - enka
+  - salsa
+  - mariachi
 - station_id: melodic_rap_alt
   name: エモ切な メロディック
   seed_tags:
@@ -380,11 +452,11 @@ stations:
   vibe: 深夜・明るいのに泣ける・中毒メロ
   region_policy: western_only
   target_theory_vector:
-    T1: 0.78
-    T2: 0.62
-    T3: 0.7
-    T4: 0.96
-    T5: 0.84
+    T1: 0.76
+    T2: 0.64
+    T3: 0.72
+    T4: 0.97
+    T5: 0.86
   bpm_zones:
   - 130-170
   theory_archetypes:
@@ -416,6 +488,17 @@ stations:
   - ari hicks - Good Boy
   - margø - guts
   - Papithbk - Losing Interest
+  negative_style_keywords:
+  - hardstyle
+  - salsa
+  - merengue
+  - bachata
+  - cumbia
+  - mariachi
+  - enka
+  - happy hardcore
+  - gabber
+  - classical
 - station_id: jpop_citypop_groove
   name: 邦楽シティ＆グルーヴ
   seed_tags:
@@ -442,10 +525,10 @@ stations:
   region_policy: japanese_only
   target_theory_vector:
     T1: 0.86
-    T2: 0.8
-    T3: 0.88
-    T4: 0.82
-    T5: 0.84
+    T2: 0.82
+    T3: 0.93
+    T4: 0.8
+    T5: 0.85
   bpm_zones:
   - 98-124
   theory_archetypes:
@@ -463,6 +546,16 @@ stations:
   - SIRUP - LOOP
   - Lucky Kilimanjaro - ひとりの夜を抜け
   - 星野源 - 恋
+  negative_style_keywords:
+  - heavy metal
+  - death metal
+  - hardstyle
+  - drill
+  - dubstep
+  - screamo
+  - enka
+  - gabber
+  - chicano oldies
 - station_id: old_school_hiphop
   name: 90s オールドスクール
   seed_tags:
@@ -489,11 +582,11 @@ stations:
   vibe: 90sブームバップ・ジャズラップ・生ドラム首振り
   region_policy: western_only
   target_theory_vector:
-    T1: 0.78
+    T1: 0.8
     T2: 0.95
-    T3: 0.76
-    T4: 0.74
-    T5: 0.89
+    T3: 0.78
+    T4: 0.7
+    T5: 0.86
   bpm_zones:
   - 86-98
   theory_archetypes:
@@ -513,6 +606,19 @@ stations:
   - De La Soul - Stakes Is High
   - Digable Planets - Rebirth of Slick (Cool Like Dat)
   - Nas - The World Is Yours
+  negative_style_keywords:
+  - hyperpop
+  - rage trap
+  - drill
+  - hardstyle
+  - dubstep
+  - edm
+  - big room
+  - trance
+  - salsa
+  - mariachi
+  - enka
+  - lullaby
 - station_id: lofi_jazz_sampling
   name: チル・Lo-Fi ＆ 元ネタ
   seed_tags:
@@ -542,10 +648,10 @@ stations:
   region_policy: mixed
   target_theory_vector:
     T1: 0.96
-    T2: 0.84
-    T3: 0.91
-    T4: 0.68
-    T5: 0.72
+    T2: 0.83
+    T3: 0.92
+    T4: 0.66
+    T5: 0.7
   bpm_zones:
   - 72-94
   theory_archetypes:
@@ -565,6 +671,18 @@ stations:
   - Mac Ayres - Easy
   - PinkPantheress - Mosquito
   - DJ Okawari - Luv Letter
+  negative_style_keywords:
+  - hardstyle
+  - dubstep
+  - big room
+  - edm
+  - drill
+  - heavy metal
+  - death metal
+  - screamo
+  - gabber
+  - happy hardcore
+  - riddim
 - station_id: fast_furious_drive
   name: ワイスピ・ドライブ
   seed_tags:
@@ -624,3 +742,13 @@ stations:
   - Maluma - Felices los 4
   - Bad Bunny - Dakiti
   - Nicky Jam - El Perdon
+  negative_style_keywords:
+  - salsa
+  - merengue
+  - bachata
+  - cumbia
+  - mariachi
+  - oldies
+  - chicano oldies
+  - hardstyle
+  - drill

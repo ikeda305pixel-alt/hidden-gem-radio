@@ -2036,6 +2036,118 @@ def test_fast_furious_drive_bpm_sweetspot_negative_styles_and_50_50_balance(tmp_
     assert batch_styles.count("latin") == 3
 
 
+def test_all_11_stations_cross_dna_differentiation_mir_weights_and_negative_styles(tmp_path: Path) -> None:
+    import numpy as np
+
+    from src.recommender.calibrate_profile import (
+        _STATION_OFFLINE_AXIS_WEIGHTS,
+        default_station_profile_vectors,
+    )
+
+    stations = default_theory_stations()
+    assert len(stations) == 11
+    by_id = {s.station_id: s for s in stations}
+
+    # 1. Every station has explicit non-uniform, mean-1.0 MIR axis weights & negative_style_keywords
+    for st in stations:
+        assert st.station_id in _STATION_OFFLINE_AXIS_WEIGHTS
+        assert st.negative_style_keywords
+        _c, w = default_station_profile_vectors(st.station_id)
+        assert w.shape == (16,)
+        assert abs(float(np.mean(w)) - 1.0) < 1e-6
+        assert not np.allclose(w, np.ones(16))
+
+    def _l1(a_id: str, b_id: str) -> float:
+        va = by_id[a_id].target_theory_vector
+        vb = by_id[b_id].target_theory_vector
+        return sum(abs(va[k] - vb[k]) for k in ("T1", "T2", "T3", "T4", "T5"))
+
+    # 2. Adjacent station clusters are clearly separated
+    assert _l1("edm_dance_party", "ukg_bass_bounce") >= 0.45
+    assert by_id["ukg_bass_bounce"].target_theory_vector["T2"] > by_id["edm_dance_party"].target_theory_vector["T2"]
+    assert by_id["edm_dance_party"].target_theory_vector["T4"] > by_id["ukg_bass_bounce"].target_theory_vector["T4"]
+    _, w_ukg = default_station_profile_vectors("ukg_bass_bounce")
+    _, w_edm = default_station_profile_vectors("edm_dance_party")
+    assert float(w_ukg[2]) > float(w_edm[2])  # syncopation emphasized more on UKG
+
+    assert _l1("fast_furious_drive", "old_school_hiphop") >= 0.40
+    assert by_id["fast_furious_drive"].target_theory_vector["T4"] > by_id["old_school_hiphop"].target_theory_vector["T4"]
+    assert by_id["old_school_hiphop"].target_theory_vector["T1"] > by_id["fast_furious_drive"].target_theory_vector["T1"]
+
+    assert _l1("fast_furious_drive", "us_hiphop_bouncy") >= 0.45
+    assert by_id["fast_furious_drive"].target_theory_vector["T4"] > by_id["us_hiphop_bouncy"].target_theory_vector["T4"]
+
+    assert _l1("old_school_hiphop", "us_hiphop_bouncy") >= 0.40
+    assert by_id["old_school_hiphop"].target_theory_vector["T1"] > by_id["us_hiphop_bouncy"].target_theory_vector["T1"]
+
+    assert _l1("japan_hiphop_street", "lofi_jazz_sampling") >= 0.55
+    assert by_id["lofi_jazz_sampling"].target_theory_vector["T1"] > by_id["japan_hiphop_street"].target_theory_vector["T1"]
+    _, w_lofi = default_station_profile_vectors("lofi_jazz_sampling")
+    _, w_jp = default_station_profile_vectors("japan_hiphop_street")
+    assert float(np.mean(w_lofi[4:8])) > float(np.mean(w_jp[4:8]))  # harmony emphasized more on Lo-Fi
+
+    assert _l1("pes_passion_groove", "parisian_chic_disco") >= 0.35
+    assert by_id["parisian_chic_disco"].target_theory_vector["T1"] > by_id["pes_passion_groove"].target_theory_vector["T1"]
+    assert by_id["pes_passion_groove"].target_theory_vector["T4"] > by_id["parisian_chic_disco"].target_theory_vector["T4"]
+
+    # 3. Generalized negative-style penalty works across multiple stations
+    db = RadioDatabase(tmp_path / "neg_multi.db")
+    cases = [
+        ("old_school_hiphop", "Boom Bap Classic", ["boom bap"], "Hyperpop Glitch", ["hyperpop", "drill"], 92.0),
+        ("lofi_jazz_sampling", "Jazz Hop Sunset", ["jazz hop"], "Hardstyle Rave", ["hardstyle", "dubstep"], 84.0),
+        ("ukg_bass_bounce", "Midnight 2-Step", ["2-step", "uk garage"], "Big Room Festival", ["big room", "salsa"], 134.0),
+    ]
+    for sid, good_title, good_tags, bad_title, bad_tags, bpm in cases:
+        st = by_id[sid]
+        prior, _ = default_station_profile_vectors(sid)
+        bandit = ContextualBanditRecommender(
+            station_id=sid,
+            seed_tags=st.seed_tags,
+            model_path=tmp_path / f"b_{sid}.pkl",
+            station_config=st,
+            db=db,
+        )
+        t_good = TrackEntity.build(
+            artist="Fit Artist",
+            title=good_title,
+            tags=good_tags,
+            view_count=500_000,
+            video_id=f"{sid}_GOOD",
+            source="watch_playlist",
+            seed_artist="Seed A",
+            cooccurrence_count=2,
+            deezer_id=901,
+            deezer_bpm=bpm,
+            mir_vector=prior.tolist(),
+        )
+        t_bad = TrackEntity.build(
+            artist="Fit Artist B",
+            title=bad_title,
+            tags=bad_tags,
+            view_count=500_000,
+            video_id=f"{sid}_BAD",
+            source="watch_playlist",
+            seed_artist="Seed B",
+            cooccurrence_count=2,
+            deezer_id=902,
+            deezer_bpm=bpm,
+            mir_vector=prior.tolist(),
+        )
+        ranked = bandit.rank_candidates([t_bad, t_good], seen_artists=set(), max_popularity_views=500_000_000, limit=2)
+        scores = {r.track.video_id: r.score for r in ranked}
+        assert scores[f"{sid}_GOOD"] >= scores[f"{sid}_BAD"] + 0.30, (
+            f"Expected negative-style penalty >=0.30 on {sid}, got {scores}"
+        )
+
+    # 4. Analysis report exists and documents all 11 station IDs
+    report_path = PROJECT_ROOT / "docs" / "music_dna_analysis_11stations.md"
+    assert report_path.exists()
+    report_text = report_path.read_text(encoding="utf-8")
+    for st in stations:
+        assert st.station_id in report_text
+
+
+
 
 
 

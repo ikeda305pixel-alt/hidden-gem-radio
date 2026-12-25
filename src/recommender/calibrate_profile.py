@@ -76,6 +76,36 @@ _STATION_OFFLINE_PRIORS: dict[str, list[float]] = {
 }
 
 _STATION_OFFLINE_AXIS_WEIGHTS: dict[str, list[float]] = {
+    "pes_passion_groove": [
+        1.18, 1.24, 1.26, 1.18, 1.04, 1.06, 1.08, 1.02, 1.14, 1.02, 1.12, 1.12, 1.24, 1.22, 1.26, 1.48,
+    ],
+    "parisian_chic_disco": [
+        1.12, 1.14, 1.18, 1.12, 1.18, 1.28, 1.22, 1.28, 0.98, 0.92, 0.96, 0.98, 1.24, 1.24, 1.26, 1.54,
+    ],
+    "us_hiphop_bouncy": [
+        1.26, 1.36, 1.40, 1.42, 0.80, 0.82, 0.84, 0.82, 1.10, 1.12, 1.30, 1.28, 0.90, 0.88, 0.90, 0.84,
+    ],
+    "japan_hiphop_street": [
+        1.14, 1.24, 1.22, 1.28, 1.16, 1.06, 1.04, 1.06, 1.16, 1.12, 1.36, 1.48, 0.92, 0.88, 0.90, 0.82,
+    ],
+    "edm_dance_party": [
+        1.26, 1.40, 1.08, 1.22, 1.00, 0.94, 0.94, 0.96, 1.32, 1.24, 1.46, 1.26, 0.90, 0.88, 0.88, 0.78,
+    ],
+    "ukg_bass_bounce": [
+        1.36, 1.42, 1.54, 1.44, 0.88, 0.88, 0.86, 0.90, 1.16, 1.14, 1.24, 1.18, 0.96, 0.94, 0.94, 0.92,
+    ],
+    "melodic_rap_alt": [
+        1.04, 1.06, 0.96, 1.02, 1.32, 1.16, 1.18, 1.22, 1.22, 1.10, 1.38, 1.50, 0.90, 0.88, 0.90, 0.84,
+    ],
+    "jpop_citypop_groove": [
+        1.12, 1.16, 1.20, 1.16, 1.30, 1.36, 1.36, 1.34, 1.06, 0.98, 1.10, 1.26, 1.04, 1.02, 1.04, 1.06,
+    ],
+    "old_school_hiphop": [
+        1.34, 1.36, 1.48, 1.34, 1.08, 1.16, 1.12, 1.12, 1.10, 1.04, 1.18, 1.24, 0.92, 0.88, 0.88, 0.84,
+    ],
+    "lofi_jazz_sampling": [
+        1.08, 0.98, 1.14, 0.96, 1.36, 1.48, 1.40, 1.44, 0.90, 0.86, 0.88, 1.04, 1.10, 1.08, 1.08, 1.14,
+    ],
     "fast_furious_drive": [
         1.30, 1.42, 1.48, 1.40, 0.98, 0.90, 0.94, 0.98, 1.22, 1.20, 1.32, 1.26, 0.92, 0.90, 0.90, 0.88,
     ],
@@ -241,6 +271,8 @@ def calibrate_all_stations(
                         st.pes_anchors = list(ref_st.pes_anchors)
                     if not st.emily_anchors and ref_st.emily_anchors:
                         st.emily_anchors = list(ref_st.emily_anchors)
+                    if not st.negative_style_keywords and ref_st.negative_style_keywords:
+                        st.negative_style_keywords = list(ref_st.negative_style_keywords)
                     if len(st.spotify_anchor_seeds) < len(ref_st.spotify_anchor_seeds):
                         st.spotify_anchor_seeds = list(
                             dict.fromkeys([*st.spotify_anchor_seeds, *ref_st.spotify_anchor_seeds])

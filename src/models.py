@@ -321,6 +321,7 @@ class StationConfig:
     emily_anchors: list[str] = field(default_factory=list)
     discovery_queries: list[str] = field(default_factory=list)
     weighted_seeds: list[dict[str, Any]] = field(default_factory=list)
+    negative_style_keywords: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -353,6 +354,8 @@ class StationConfig:
             payload["discovery_queries"] = list(self.discovery_queries)
         if self.weighted_seeds:
             payload["weighted_seeds"] = list(self.weighted_seeds)
+        if self.negative_style_keywords:
+            payload["negative_style_keywords"] = list(self.negative_style_keywords)
         return payload
 
     @classmethod
@@ -386,6 +389,9 @@ class StationConfig:
             emily_anchors=[str(s).strip() for s in data.get("emily_anchors", []) if str(s).strip()],
             discovery_queries=[str(q).strip() for q in data.get("discovery_queries", []) if str(q).strip()],
             weighted_seeds=[dict(item) for item in data.get("weighted_seeds", []) if isinstance(item, dict)],
+            negative_style_keywords=[
+                str(k).strip().lower() for k in data.get("negative_style_keywords", []) if str(k).strip()
+            ],
         )
 
 
