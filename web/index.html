@@ -542,6 +542,34 @@
       font-size: 0.78rem;
       color: #e5e7eb;
     }
+
+    .offline-cache-pill {
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(14, 116, 144, 0.22);
+      color: #bae6fd;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .offline-prefetch-btn {
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.16);
+      color: #e0f2fe;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .offline-prefetch-btn:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
   </style>
 </head>
 <body>
@@ -552,6 +580,8 @@
         <h1>Hidden Gem Radio</h1>
       </div>
       <div class="header-right">
+        <span class="offline-cache-pill" id="offlineCacheBadge" title="オフライン音声バッファ在庫">💾 0曲 / 0MB</span>
+        <button class="offline-prefetch-btn" id="btnOfflinePrefetch" type="button" title="オフライン音声バッファを今すぐ補充">📥 今すぐ補充</button>
         <button class="mode-toggle-btn" id="btnModeToggle" type="button">音声モード（裏再生◎）</button>
         <div class="status-pill" id="statusPill">局を読み込み中...</div>
       </div>
@@ -690,6 +720,9 @@
       localPlayerState: null,
       localPollTimerId: null,
       localControlEpoch: 0,
+      localPollTickCount: 0,
+      offlineCacheStatus: null,
+      offlineCacheByStation: {},
       isSeekingAudioBar: false,
       consecutiveAudioErrors: 0,
       audioTrackRetryCount: 0,
@@ -713,6 +746,8 @@
 
     const el = {
       statusPill: document.getElementById("statusPill"),
+      offlineCacheBadge: document.getElementById("offlineCacheBadge"),
+      btnOfflinePrefetch: document.getElementById("btnOfflinePrefetch"),
       btnModeToggle: document.getElementById("btnModeToggle"),
       ytPlayerBox: document.getElementById("ytPlayer"),
       audioArtworkBox: document.getElementById("audioArtworkBox"),
@@ -853,6 +888,10 @@
           return;
         }
         syncFromLocalPlayerState(lpState);
+        state.localPollTickCount = (state.localPollTickCount || 0) + 1;
+        if (state.localPollTickCount % 10 === 0) {
+          refreshOfflineCacheStatus();
+        }
       } catch (_) {}
     }
 
@@ -1192,13 +1231,89 @@
       } catch (_) {}
     }
 
+    function formatMbLabel(mbVal) {
+      const n = Number(mbVal || 0);
+      if (!Number.isFinite(n) || n <= 0) return "0MB";
+      return Number.isInteger(n) ? `${n}MB` : `${n.toFixed(1)}MB`;
+    }
+
+    function renderOfflineCacheStatus() {
+      const info = state.offlineCacheStatus;
+      if (info && typeof info === "object") {
+        const tracks = Math.max(0, Math.floor(Number(info.total_tracks || 0)));
+        const mbLabel = formatMbLabel(info.total_mb);
+        const prefetching = Boolean(info.prefetching);
+        if (el.offlineCacheBadge) {
+          el.offlineCacheBadge.textContent = prefetching
+            ? `💾 ${tracks}曲 / ${mbLabel} (補充中)`
+            : `💾 ${tracks}曲 / ${mbLabel}`;
+        }
+        if (el.btnOfflinePrefetch) {
+          el.btnOfflinePrefetch.textContent = prefetching ? "⏳ 補充中..." : "📥 今すぐ補充";
+          el.btnOfflinePrefetch.disabled = prefetching;
+        }
+      }
+      renderStations();
+    }
+
+    async function refreshOfflineCacheStatus() {
+      try {
+        const res = await fetchJson("/api/offline-cache/status", {}, 4000);
+        if (!res || typeof res !== "object" || typeof res.total_tracks !== "number") {
+          return;
+        }
+        state.offlineCacheStatus = res;
+        state.offlineCacheByStation =
+          res.by_station && typeof res.by_station === "object" ? res.by_station : {};
+        renderOfflineCacheStatus();
+      } catch (_) {}
+    }
+
+    async function triggerOfflinePrefetch() {
+      if (el.btnOfflinePrefetch) {
+        el.btnOfflinePrefetch.disabled = true;
+        el.btnOfflinePrefetch.textContent = "⏳ 補充中...";
+      }
+      try {
+        const res = await fetchJson(
+          "/api/offline-cache/prefetch",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ station_id: state.activeStationId || null }),
+          },
+          6000
+        );
+        if (res && typeof res === "object" && typeof res.total_tracks === "number") {
+          state.offlineCacheStatus = { ...res, prefetching: true };
+          state.offlineCacheByStation =
+            res.by_station && typeof res.by_station === "object" ? res.by_station : state.offlineCacheByStation;
+          renderOfflineCacheStatus();
+        }
+        setStatus("📥 オフライン音声バッファの補充を開始しました");
+      } catch (_) {
+        setStatus("オフライン補充の開始に失敗しました");
+        if (el.btnOfflinePrefetch) {
+          el.btnOfflinePrefetch.disabled = false;
+          el.btnOfflinePrefetch.textContent = "📥 今すぐ補充";
+        }
+      }
+    }
+
     function renderStations() {
       el.stationRow.innerHTML = "";
       for (const st of state.stations) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "station-btn" + (st.station_id === state.activeStationId ? " active" : "");
-        btn.textContent = `${st.name} (${st.candidate_count})`;
+        const cachedRaw =
+          state.offlineCacheByStation && Object.prototype.hasOwnProperty.call(state.offlineCacheByStation, st.station_id)
+            ? state.offlineCacheByStation[st.station_id]
+            : st.offline_cached_count;
+        const cachedCount = Math.max(0, Math.floor(Number(cachedRaw || 0)));
+        const cacheSuffix =
+          cachedCount > 0 || st.station_id === state.activeStationId ? ` 💾${cachedCount}` : "";
+        btn.textContent = `${st.name} (${st.candidate_count})${cacheSuffix}`;
         btn.onclick = () => switchStation(st.station_id);
         el.stationRow.appendChild(btn);
       }
@@ -1934,7 +2049,7 @@
         const ytDur = Number(state.player.getDuration() || 0);
         if (ytDur > 0) durationSeconds = ytDur;
       }
-      return fetchJson(
+      const res = await fetchJson(
         "/feedback",
         {
           method: "POST",
@@ -1951,6 +2066,10 @@
         },
         timeoutMs
       );
+      if (eventType === "COMPLETE" || eventType === "BAD") {
+        refreshOfflineCacheStatus();
+      }
+      return res;
     }
 
     async function addTrackToLocalPlaylist(playlistId, track) {
@@ -1993,6 +2112,7 @@
       renderStations();
       setStatus("チューニング中...");
       refreshTheoryProfile();
+      refreshOfflineCacheStatus();
       if (isMpvModeActive()) {
         state.localControlEpoch += 1;
         try {
@@ -2782,11 +2902,23 @@
       }
     }
 
+    if (el.btnOfflinePrefetch) {
+      el.btnOfflinePrefetch.addEventListener("click", () => {
+        triggerOfflinePrefetch();
+      });
+    }
+
     initMediaSessionHandlers();
     applyPlaybackModeUI();
     (async () => {
       await loadServerCapabilities();
-      await Promise.all([loadStations(true), loadPlaylists(), loadYouTubeAuthPlaylists(), refreshTheoryProfile()]);
+      await Promise.all([
+        loadStations(true),
+        loadPlaylists(),
+        loadYouTubeAuthPlaylists(),
+        refreshTheoryProfile(),
+        refreshOfflineCacheStatus(),
+      ]);
     })().catch(() => setStatus("サーバー接続待ち"));
   </script>
 </body>

@@ -12,9 +12,10 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
+from src.adapters.audio_cache import OfflineAudioCache, OfflinePrefetchWorker
 from src.adapters.audio_stream import AudioStreamResolver
 from src.adapters.deezer import DeezerClient
 from src.adapters.mpv_player import MpvLocalPlayer
@@ -129,6 +130,10 @@ class LocalPlayerMuteRequest(BaseModel):
     muted: bool | None = None
 
 
+class OfflinePrefetchRequest(BaseModel):
+    station_id: str | None = None
+
+
 class RadioRuntime:
     """Holds stations, SQLite DB, Stage 1 graph digger, 16-dim MIR extractor, and per-station Bandits."""
 
@@ -143,6 +148,8 @@ class RadioRuntime:
         audio_resolver: AudioStreamResolver | None = None,
         audio_http_factory: Callable[[], httpx.Client] | None = None,
         mpv_player: MpvLocalPlayer | None = None,
+        audio_cache: OfflineAudioCache | None = None,
+        auto_prefetch: bool | None = None,
     ) -> None:
         self.stations_path = Path(stations_path)
         self.model_dir = Path(model_dir)
@@ -152,6 +159,10 @@ class RadioRuntime:
         self.audio_resolver = audio_resolver or AudioStreamResolver()
         self.audio_http_factory: Callable[[], httpx.Client] = audio_http_factory or (
             lambda: httpx.Client(timeout=httpx.Timeout(20.0, connect=8.0), follow_redirects=True)
+        )
+        self.audio_cache = audio_cache or OfflineAudioCache(
+            cache_dir=Path(db_path).parent / "audio_cache",
+            audio_resolver=self.audio_resolver,
         )
 
         self.db = RadioDatabase(db_path)
@@ -166,6 +177,8 @@ class RadioRuntime:
         self._digging_stations: dict[str, set[object]] = {}
         self._bg_dig_semaphore = threading.Semaphore(2)
         self._active_station_id: str | None = None
+        self._recent_station_lock = threading.Lock()
+        self._recent_stations: list[str] = []
         self.stations: dict[str, StationConfig] = {}
         self.bandits: dict[str, ContextualBanditRecommender] = {}
         self.known_video_ids: set[str] = set()
@@ -177,17 +190,162 @@ class RadioRuntime:
         if mpv_player is not None:
             self.mpv_player = mpv_player
             self.mpv_player.audio_resolver = self.audio_resolver
+            if self.mpv_player.audio_cache is None:
+                self.mpv_player.audio_cache = self.audio_cache
             self.mpv_player._next_tracks_provider = self._mpv_next_tracks
+            self.mpv_player._cached_tracks_provider = self._mpv_cached_fallback_tracks
             self.mpv_player._feedback_recorder = self._mpv_record_feedback
+            self.mpv_player._on_track_consumed = self._on_track_consumed
         else:
             port = os.environ.get("PORT", "8000").strip() or "8000"
             self.mpv_player = MpvLocalPlayer(
                 audio_resolver=self.audio_resolver,
+                audio_cache=self.audio_cache,
                 next_tracks_provider=self._mpv_next_tracks,
+                cached_tracks_provider=self._mpv_cached_fallback_tracks,
                 feedback_recorder=self._mpv_record_feedback,
+                on_track_consumed=self._on_track_consumed,
                 socket_path=sock_path,
                 api_base_url=f"http://127.0.0.1:{port}",
             )
+
+        self.prefetch_worker = OfflinePrefetchWorker(
+            self.audio_cache,
+            plan_provider=self.build_offline_prefetch_plan,
+            candidates_provider=self._get_station_prefetch_candidates,
+            enabled=(bool(auto_dig) if auto_prefetch is None else bool(auto_prefetch)),
+        )
+
+    def _touch_station_access(self, station_id: str) -> bool:
+        """Track recently accessed station order; returns True if active station changed."""
+        if station_id not in self.stations:
+            return False
+        changed = self._active_station_id != station_id
+        self._active_station_id = station_id
+        with self._recent_station_lock:
+            if station_id in self._recent_stations:
+                self._recent_stations.remove(station_id)
+            self._recent_stations.insert(0, station_id)
+            del self._recent_stations[20:]
+        return changed
+
+    def _on_track_consumed(self, station_id: str, event_type: str) -> None:
+        del station_id
+        if self.prefetch_worker.enabled:
+            self.prefetch_worker.trigger(reason=event_type.lower())
+
+    def get_top_recent_stations(self, exclude_station_id: str | None = None, limit: int = 3) -> list[str]:
+        """Return up to `limit` most-played/recently-used stations excluding exclude_station_id."""
+        ranked: list[str] = []
+        seen: set[str] = {exclude_station_id} if exclude_station_id else set()
+        sources: list[str] = []
+        with suppress(Exception):
+            sources.extend(self.db.get_station_activity_ranking(limit=12, days=30))
+        with self._recent_station_lock:
+            sources.extend(self._recent_stations)
+        sources.extend(self.stations.keys())
+        for sid in sources:
+            if sid in seen or sid not in self.stations:
+                continue
+            seen.add(sid)
+            ranked.append(sid)
+            if len(ranked) >= max(0, int(limit)):
+                break
+        return ranked
+
+    def build_offline_prefetch_plan(self) -> list[tuple[str, int]]:
+        """Plan A allocation: active station=10 tracks, top 3 recent stations=5 tracks each."""
+        all_ids = list(self.stations.keys())
+        if not all_ids:
+            return []
+        active_id = self._active_station_id if self._active_station_id in self.stations else all_ids[0]
+        top_ids = self.get_top_recent_stations(exclude_station_id=active_id, limit=3)
+        return self.audio_cache.compute_allocation_plan(
+            active_id,
+            top_ids,
+            all_ids,
+            active_target=10,
+            top_target=5,
+            top_count=3,
+        )
+
+    def _get_station_prefetch_candidates(self, station_id: str, limit: int) -> list[str]:
+        if station_id not in self.stations:
+            return []
+        items = self.next_queue(
+            station_id=station_id,
+            count=max(1, int(limit)),
+            allow_sync_dig=False,
+            update_active_station=False,
+        )
+        return [str(item["video_id"]) for item in items if item.get("video_id")]
+
+    def get_offline_cache_status(self) -> dict[str, Any]:
+        unheard_map = self.db.get_station_unheard_video_ids()
+        station_video_map = {sid: unheard_map.get(sid, set()) for sid in self.stations}
+        return self.audio_cache.get_status(
+            station_video_map=station_video_map,
+            prefetching=self.prefetch_worker.is_prefetching,
+        )
+
+    def _mpv_cached_fallback_tracks(
+        self,
+        station_id: str,
+        exclude_ids: set[str],
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """Return cached unheard tracks for offline failover (current station first, then others)."""
+        cached_vids = self.audio_cache.list_cached_video_ids()
+        if not cached_vids:
+            return []
+        eff_exclude = set(exclude_ids or set()) | self.known_video_ids
+        rows: list[tuple[str, Any]] = []
+        if station_id in self.stations:
+            st = self.stations[station_id]
+            rows = self.db.get_cached_unheard_candidates(
+                station_id,
+                cached_vids,
+                max_popularity_views=st.max_popularity_views,
+                exclude_track_ids=eff_exclude,
+                exclude_canonical_keys=self.known_track_keys,
+                limit=10,
+            )
+        if not rows:
+            rows = self.db.get_cached_unheard_candidates(
+                None,
+                cached_vids,
+                exclude_track_ids=eff_exclude,
+                exclude_canonical_keys=self.known_track_keys,
+                limit=10,
+            )
+            order = self.get_top_recent_stations(exclude_station_id=station_id, limit=20)
+            rank_map = {sid: idx for idx, sid in enumerate(order)}
+            rows.sort(key=lambda pair: rank_map.get(pair[0], 99))
+
+        formatted: list[tuple[str, dict[str, Any]]] = []
+        for fb_sid, tr in rows:
+            formatted.append(
+                (
+                    fb_sid,
+                    {
+                        "track_id": tr.track_id,
+                        "video_id": tr.video_id,
+                        "artist": tr.artist,
+                        "title": tr.title,
+                        "tags": list(tr.tags),
+                        "view_count": tr.view_count,
+                        "duration_seconds": tr.duration_seconds,
+                        "source": tr.source,
+                        "seed_artist": tr.seed_artist,
+                        "discovery_route": tr.discovery_route or "オフラインキャッシュ再生",
+                        "reason": {
+                            "mode": "オフライン",
+                            "hidden_level": "保存済",
+                            "summary": "💾 オフライン音声バッファから途切れず再生中",
+                        },
+                    },
+                )
+            )
+        return formatted
 
     def _mpv_next_tracks(self, station_id: str, count: int, exclude_ids: set[str]) -> list[dict[str, Any]]:
         if station_id not in self.stations:
@@ -235,6 +393,8 @@ class RadioRuntime:
         except Exception:
             self.db.delete_feedback(feedback_id)
             raise
+        if ev in {"COMPLETE", "BAD"} and track.video_id:
+            self.audio_cache.delete_track(track.video_id)
         return {"status": "ok", "event_type": ev, "reward": reward, "model_updates": bandit.n_updates}
 
     @property
@@ -440,9 +600,11 @@ class RadioRuntime:
         exclude_ids: set[str] | None = None,
         *,
         allow_sync_dig: bool = False,
+        update_active_station: bool = True,
     ) -> list[dict[str, Any]]:
         station = self.get_station(station_id)
-        self._active_station_id = station.station_id
+        if update_active_station:
+            self._touch_station_access(station.station_id)
         min_unheard_threshold = max(count, LOW_POOL_BG_DIG_THRESHOLD)
         effective_exclude_ids = set(exclude_ids or set()) | self.known_video_ids
         required_bg_unheard = min_unheard_threshold + len(exclude_ids or ())
@@ -575,6 +737,8 @@ def create_app(
     audio_resolver: AudioStreamResolver | None = None,
     audio_http_factory: Callable[[], httpx.Client] | None = None,
     mpv_player: MpvLocalPlayer | None = None,
+    audio_cache: OfflineAudioCache | None = None,
+    auto_prefetch: bool | None = None,
 ) -> FastAPI:
     """Create configured FastAPI application."""
     runtime = RadioRuntime(
@@ -587,13 +751,18 @@ def create_app(
         audio_resolver=audio_resolver,
         audio_http_factory=audio_http_factory,
         mpv_player=mpv_player,
+        audio_cache=audio_cache,
+        auto_prefetch=auto_prefetch,
     )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if runtime.prefetch_worker.enabled:
+            runtime.prefetch_worker.start()
         try:
             yield
         finally:
+            runtime.prefetch_worker.stop()
             runtime.mpv_player.shutdown()
 
     app = FastAPI(title="Hidden Gem Radio", version="0.3.0", lifespan=lifespan)
@@ -614,6 +783,20 @@ def create_app(
             "mpv_available": runtime.mpv_player.is_available(),
         }
 
+    # --- Offline Audio Buffer API ---
+    @app.get("/api/offline-cache/status")
+    def api_offline_cache_status() -> dict[str, Any]:
+        return runtime.get_offline_cache_status()
+
+    @app.post("/api/offline-cache/prefetch")
+    def api_offline_cache_prefetch(req: OfflinePrefetchRequest | None = None) -> dict[str, Any]:
+        if req and req.station_id and req.station_id in runtime.stations:
+            runtime._touch_station_access(req.station_id)
+        runtime.prefetch_worker.trigger(reason="manual", force_start=True)
+        status = runtime.get_offline_cache_status()
+        status["triggered"] = True
+        return status
+
     # --- Server-side Native mpv Remote Control Endpoints ---
     @app.get("/api/local-player/state")
     def api_local_player_state() -> dict[str, Any]:
@@ -627,7 +810,9 @@ def create_app(
         sid = body.station_id or runtime._active_station_id or (next(iter(runtime.stations.keys())) if runtime.stations else None)
         if not sid or sid not in runtime.stations:
             raise HTTPException(status_code=404, detail="Station not found")
-        runtime._active_station_id = sid
+        station_changed = runtime._touch_station_access(sid)
+        if station_changed and runtime.prefetch_worker.enabled:
+            runtime.prefetch_worker.trigger(reason="station_switch")
         return runtime.mpv_player.play(sid, track=body.track)
 
     @app.post("/api/local-player/toggle")
@@ -637,7 +822,7 @@ def create_app(
         body = req or LocalPlayerToggleRequest()
         sid = body.station_id or runtime._active_station_id or (next(iter(runtime.stations.keys())) if runtime.stations else None)
         if sid and sid in runtime.stations:
-            runtime._active_station_id = sid
+            runtime._touch_station_access(sid)
         return runtime.mpv_player.toggle_pause(station_id=sid)
 
     @app.post("/api/local-player/stop")
@@ -666,10 +851,17 @@ def create_app(
         return runtime.mpv_player.toggle_mute(muted=body.muted)
 
     @app.get("/api/audio/{video_id}")
-    def api_proxy_audio_stream(video_id: str, request: Request) -> StreamingResponse:
+    def api_proxy_audio_stream(video_id: str, request: Request) -> Any:
         clean_vid = sanitize_video_id(video_id)
         if clean_vid is None:
             raise HTTPException(status_code=400, detail="Invalid YouTube video_id format")
+        # Local-First: serve downloaded offline audio immediately with Range support
+        local_path = runtime.audio_cache.get_cached_path(clean_vid)
+        if local_path is not None:
+            return FileResponse(
+                path=local_path,
+                headers={"Accept-Ranges": "bytes", "Cache-Control": "no-store"},
+            )
         if not runtime.audio_resolver.is_available():
             raise HTTPException(status_code=503, detail="yt-dlp is not available on this host")
 
@@ -764,11 +956,14 @@ def create_app(
     def list_stations() -> dict[str, Any]:
         payload = []
         low_stations: list[StationConfig] = []
+        cache_status = runtime.get_offline_cache_status()
+        by_station_cache = cache_status.get("by_station") or {}
         for s in runtime.stations.values():
             bandit = runtime.bandits[s.station_id]
             entry = s.to_dict()
             cand_count = runtime._count_effective_unheard(s)
             entry["candidate_count"] = cand_count
+            entry["offline_cached_count"] = int(by_station_cache.get(s.station_id, 0))
             entry["model_updates"] = bandit.n_updates
             entry["feedback_count"] = runtime.db.count_feedback(s.station_id)
             if runtime.auto_dig and cand_count < STARTUP_BG_DIG_THRESHOLD:
@@ -1051,6 +1246,11 @@ def create_app(
         except Exception:
             runtime.db.delete_feedback(feedback_id)
             raise
+
+        if event in {"COMPLETE", "BAD"} and track.video_id:
+            runtime.audio_cache.delete_track(track.video_id)
+            if runtime.prefetch_worker.enabled:
+                runtime.prefetch_worker.trigger(reason=event.lower())
 
         playlist_saved: dict[str, Any] | None = None
         yt_sync: dict[str, Any] | None = None

@@ -1097,6 +1097,139 @@ class RadioDatabase:
                 ),
             )
 
+    def get_station_activity_ranking(self, limit: int = 10, days: int = 30) -> list[str]:
+        """Return station IDs ordered by recent feedback/play frequency and recency."""
+        cutoff = time.time() - (max(1, int(days)) * 86400)
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT station_id, COUNT(*) AS cnt, MAX(created_at) AS last_ts
+                FROM feedback_events
+                WHERE created_at >= ?
+                GROUP BY station_id
+                ORDER BY cnt DESC, last_ts DESC
+                LIMIT ?
+                """,
+                (cutoff, max(1, int(limit))),
+            ).fetchall()
+            if not rows:
+                rows = conn.execute(
+                    """
+                    SELECT station_id, COUNT(*) AS cnt, MAX(created_at) AS last_ts
+                    FROM feedback_events
+                    GROUP BY station_id
+                    ORDER BY cnt DESC, last_ts DESC
+                    LIMIT ?
+                    """,
+                    (max(1, int(limit)),),
+                ).fetchall()
+        return [str(r["station_id"]) for r in rows if r["station_id"]]
+
+    def get_station_unheard_video_ids(self) -> dict[str, set[str]]:
+        """Return mapping of station_id -> set of unheard playable video_ids."""
+        now = time.time()
+        cutoff_bad = now - THIRTY_DAYS_SECONDS
+        mapping: dict[str, set[str]] = {}
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT sc.station_id, t.video_id
+                FROM station_candidates sc
+                JOIN tracks t ON t.track_id = sc.track_id
+                WHERE t.unplayable = 0
+                  AND t.video_id IS NOT NULL
+                  AND t.video_id != ''
+                  AND NOT EXISTS (
+                      SELECT 1 FROM unplayable_blacklist bl
+                      WHERE bl.video_id = t.video_id AND bl.expires_at > ?
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM feedback_events fb
+                      WHERE fb.artist_norm = t.artist_norm
+                        AND fb.event_type = 'BAD'
+                        AND fb.created_at >= ?
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM feedback_events fb
+                      WHERE fb.station_id = sc.station_id
+                        AND fb.track_id = sc.track_id
+                  )
+                """,
+                (now, cutoff_bad),
+            ).fetchall()
+        for r in rows:
+            sid = str(r["station_id"])
+            vid = str(r["video_id"])
+            mapping.setdefault(sid, set()).add(vid)
+        return mapping
+
+    def get_cached_unheard_candidates(
+        self,
+        station_id: str | None,
+        cached_video_ids: set[str],
+        *,
+        max_popularity_views: int = 500_000_000,
+        exclude_track_ids: set[str] | None = None,
+        exclude_canonical_keys: set[str] | None = None,
+        limit: int = 20,
+    ) -> list[tuple[str, TrackEntity]]:
+        """Return (station_id, TrackEntity) unheard playable candidates present in cached_video_ids."""
+        clean_vids = sorted({v for raw in cached_video_ids if (v := sanitize_video_id(raw))})
+        if not clean_vids:
+            return []
+        now = time.time()
+        cutoff_bad = now - THIRTY_DAYS_SECONDS
+        placeholders = ",".join("?" for _ in clean_vids)
+        params: list[object] = [*clean_vids, now, cutoff_bad, int(max_popularity_views)]
+        station_clause = ""
+        if station_id:
+            station_clause = "AND sc.station_id = ?"
+            params.insert(len(clean_vids), station_id)
+
+        query = f"""
+            SELECT sc.station_id AS cand_station_id, t.*
+            FROM station_candidates sc
+            JOIN tracks t ON t.track_id = sc.track_id
+            WHERE t.video_id IN ({placeholders})
+              {station_clause}
+              AND t.unplayable = 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM unplayable_blacklist bl
+                  WHERE bl.video_id = t.video_id AND bl.expires_at > ?
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM feedback_events fb
+                  WHERE fb.artist_norm = t.artist_norm
+                    AND fb.event_type = 'BAD'
+                    AND fb.created_at >= ?
+              )
+              AND (t.view_count IS NULL OR t.view_count <= ?)
+              AND NOT EXISTS (
+                  SELECT 1 FROM feedback_events fb
+                  WHERE fb.station_id = sc.station_id
+                    AND fb.track_id = sc.track_id
+              )
+            ORDER BY t.cooccurrence_count DESC, sc.added_at DESC
+        """
+        with self._connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+
+        excl_ids = set(exclude_track_ids or set())
+        excl_keys = set(exclude_canonical_keys or set())
+        results: list[tuple[str, TrackEntity]] = []
+        seen_vids: set[str] = set()
+        for row in rows:
+            tr = self._row_to_track(row)
+            if not tr.video_id or tr.video_id in seen_vids:
+                continue
+            if tr.track_id in excl_ids or tr.video_id in excl_ids or tr.canonical_key in excl_keys:
+                continue
+            seen_vids.add(tr.video_id)
+            results.append((str(row["cand_station_id"]), tr))
+            if len(results) >= max(1, int(limit)):
+                break
+        return results
+
     def reset_unrated_tracks(self) -> dict[str, int]:
         """Purge unrated legacy candidate tracks while preserving playlists, Good/BAD feedback, and rated tracks."""
         with self._connect() as conn:

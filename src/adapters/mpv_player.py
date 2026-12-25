@@ -22,9 +22,12 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.adapters.audio_stream import AudioStreamResolver
+
+if TYPE_CHECKING:
+    from src.adapters.audio_cache import OfflineAudioCache
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +77,11 @@ class MpvLocalPlayer:
         self,
         *,
         audio_resolver: AudioStreamResolver | None = None,
+        audio_cache: OfflineAudioCache | None = None,
         next_tracks_provider: Callable[[str, int, set[str]], list[dict[str, Any]]] | None = None,
+        cached_tracks_provider: Callable[[str, set[str]], list[tuple[str, dict[str, Any]]]] | None = None,
         feedback_recorder: Callable[[str, dict[str, Any], str, float | None, float | None], Any] | None = None,
+        on_track_consumed: Callable[[str, str], None] | None = None,
         socket_path: Path | str | None = None,
         api_base_url: str | None = None,
         ipc_connector: Callable[[Path], socket.socket] | None = None,
@@ -84,8 +90,11 @@ class MpvLocalPlayer:
         stall_poll_interval_sec: float = 1.0,
     ) -> None:
         self.audio_resolver = audio_resolver or AudioStreamResolver()
+        self.audio_cache = audio_cache
         self._next_tracks_provider = next_tracks_provider
+        self._cached_tracks_provider = cached_tracks_provider
         self._feedback_recorder = feedback_recorder
+        self._on_track_consumed = on_track_consumed
         port = os.environ.get("PORT", "8000").strip() or "8000"
         self.api_base_url = (api_base_url or f"http://127.0.0.1:{port}").rstrip("/")
         self._custom_ipc_connector = ipc_connector
@@ -453,13 +462,61 @@ class MpvLocalPlayer:
                     name="mpv-error-retry",
                 ).start()
 
-    def _resolve_stream_info(self, video_id: str, *, force_refresh: bool = False) -> tuple[str, dict[str, str]]:
-        # Prefer cached direct URL + http_headers via AudioStreamResolver; fallback to local /api/audio/{video_id}
+    def _resolve_stream_info(
+        self,
+        video_id: str,
+        *,
+        force_refresh: bool = False,
+    ) -> tuple[str | None, dict[str, str], bool]:
+        # Local-First: play cached offline audio file directly without touching network / yt-dlp
+        if self.audio_cache is not None and not force_refresh:
+            local_path = self.audio_cache.get_cached_path(video_id)
+            if local_path is not None:
+                return str(local_path), {}, True
+
+        # Stream fallback: resolve direct URL + http_headers via AudioStreamResolver
         if self.audio_resolver.is_available():
-            stream = self.audio_resolver.resolve(video_id, force_refresh=force_refresh)
+            try:
+                stream = self.audio_resolver.resolve(video_id, force_refresh=force_refresh)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("AudioStreamResolver error for %s: %s", video_id, exc)
+                return None, {}, False
             if stream is not None and stream.url:
-                return stream.url, dict(stream.http_headers or {})
-        return f"{self.api_base_url}/api/audio/{video_id}", {}
+                return stream.url, dict(stream.http_headers or {}), False
+            return None, {}, False
+        return f"{self.api_base_url}/api/audio/{video_id}", {}, False
+
+    def _pick_offline_fallback_track(
+        self,
+        station_id: str,
+        exclude_ids: set[str],
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Select a cached unheard track (current station first, then other stations)."""
+        if self.audio_cache is None:
+            return None
+        if self._cached_tracks_provider is not None:
+            try:
+                cands = self._cached_tracks_provider(station_id, exclude_ids) or []
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Cached fallback provider failed: %s", exc)
+                cands = []
+            for fb_sid, fb_track in cands:
+                fb_vid = str(fb_track.get("video_id") or "").strip()
+                fb_tid = str(fb_track.get("track_id") or "").strip()
+                if not fb_vid or fb_vid in exclude_ids or fb_tid in exclude_ids:
+                    continue
+                if self.audio_cache.get_cached_path(fb_vid) is not None:
+                    return fb_sid, fb_track
+
+        with self._state_lock:
+            for cand in self._queue_preview:
+                c_vid = str(cand.get("video_id") or "").strip()
+                c_tid = str(cand.get("track_id") or "").strip()
+                if not c_vid or c_vid in exclude_ids or c_tid in exclude_ids:
+                    continue
+                if self.audio_cache.get_cached_path(c_vid) is not None:
+                    return station_id, dict(cand)
+        return None
 
     def _apply_http_headers_to_mpv(self, headers: dict[str, str]) -> None:
         if not headers:
@@ -495,9 +552,32 @@ class MpvLocalPlayer:
         if not self._ensure_connected():
             return False
 
-        # Resolve stream URL outside control_lock so stop() is never blocked by yt-dlp latency
-        stream_url, http_headers = self._resolve_stream_info(vid, force_refresh=force_refresh)
+        # Resolve local cache or stream URL outside control_lock so stop() is never blocked by yt-dlp latency
+        target_url, http_headers, is_local = self._resolve_stream_info(vid, force_refresh=force_refresh)
         resume_pos = float(start_sec) if (start_sec is not None and float(start_sec) > 1.0) else None
+
+        # Offline / weak-signal failover: switch seamlessly to a cached unheard track when resolve fails
+        if target_url is None:
+            exclude = {x for x in (vid, str(track.get("track_id") or "")) if x}
+            fb = self._pick_offline_fallback_track(station_id, exclude)
+            if fb is not None and self.audio_cache is not None:
+                fb_station_id, fb_track = fb
+                fb_local = self.audio_cache.get_cached_path(str(fb_track.get("video_id") or ""))
+                if fb_local is not None:
+                    logger.info(
+                        "Offline failover: %s unresolvable -> playing cached %s (%s)",
+                        vid,
+                        fb_track.get("video_id"),
+                        fb_station_id,
+                    )
+                    station_id = fb_station_id
+                    track = fb_track
+                    target_url = str(fb_local)
+                    http_headers = {}
+                    is_local = True
+                    resume_pos = None
+            if target_url is None:
+                target_url = f"{self.api_base_url}/api/audio/{vid}"
 
         with self._control_lock:
             with self._state_lock:
@@ -515,14 +595,15 @@ class MpvLocalPlayer:
                 self._last_progress_mono = time.monotonic()
                 self._pending_resume_seek_sec = resume_pos
 
-            self._apply_http_headers_to_mpv(http_headers)
+            if not is_local and http_headers:
+                self._apply_http_headers_to_mpv(http_headers)
             if resume_pos is not None:
                 self._send_command(
-                    ["loadfile", stream_url, "replace", f"start={resume_pos:.1f}"],
+                    ["loadfile", target_url, "replace", f"start={resume_pos:.1f}"],
                     wait_reply=False,
                 )
             else:
-                self._send_command(["loadfile", stream_url, "replace"], wait_reply=False)
+                self._send_command(["loadfile", target_url, "replace"], wait_reply=False)
             self._send_command(["set_property", "pause", False], wait_reply=False)
 
         self._refresh_queue_preview(station_id, exclude_track=track)
@@ -586,6 +667,14 @@ class MpvLocalPlayer:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("mpv COMPLETE feedback recording failed: %s", exc)
 
+        # Free offline buffer slot immediately on COMPLETE
+        ended_vid = str(ended_track.get("video_id") or "").strip()
+        if self.audio_cache is not None and ended_vid:
+            self.audio_cache.delete_track(ended_vid)
+        if self._on_track_consumed is not None:
+            with suppress(Exception):
+                self._on_track_consumed(station_id, "COMPLETE")
+
         with self._state_lock:
             if self._user_stopped or not self._active or self._paused or self._load_generation != expected_gen:
                 return
@@ -634,6 +723,11 @@ class MpvLocalPlayer:
         exclude = set()
         if frozen_track:
             exclude = {str(x) for x in (frozen_track.get("track_id"), frozen_track.get("video_id")) if x}
+        fb = self._pick_offline_fallback_track(station_id, exclude)
+        if fb is not None:
+            fb_sid, fb_track = fb
+            self._load_track_internal(fb_sid, fb_track, expected_gen=expected_gen)
+            return
         next_tr = self._pick_next_track(station_id, exclude)
         if next_tr is not None:
             self._load_track_internal(station_id, next_tr, expected_gen=expected_gen)
@@ -660,7 +754,19 @@ class MpvLocalPlayer:
                     self._user_stopped = True
                     return
 
+        exclude = set()
+        if failed_track:
+            exclude = {str(x) for x in (failed_track.get("track_id"), failed_track.get("video_id")) if x}
+
         if should_retry_same and failed_track is not None and failed_vid:
+            # Prefer immediate offline failover if an uncached track fails and cached fallback exists
+            is_cached = self.audio_cache is not None and self.audio_cache.has_cached(failed_vid)
+            if not is_cached:
+                fb = self._pick_offline_fallback_track(station_id, exclude)
+                if fb is not None:
+                    fb_sid, fb_track = fb
+                    self._load_track_internal(fb_sid, fb_track, expected_gen=expected_gen)
+                    return
             # Invalidate expired/403 signed URL cache and retry the same track once with force_refresh=True
             self.audio_resolver.invalidate(failed_vid)
             self._load_track_internal(
@@ -671,9 +777,11 @@ class MpvLocalPlayer:
             )
             return
 
-        exclude = set()
-        if failed_track:
-            exclude = {str(x) for x in (failed_track.get("track_id"), failed_track.get("video_id")) if x}
+        fb = self._pick_offline_fallback_track(station_id, exclude)
+        if fb is not None:
+            fb_sid, fb_track = fb
+            self._load_track_internal(fb_sid, fb_track, expected_gen=expected_gen)
+            return
         next_tr = self._pick_next_track(station_id, exclude)
         if next_tr is not None:
             self._load_track_internal(station_id, next_tr, expected_gen=expected_gen)
@@ -769,6 +877,15 @@ class MpvLocalPlayer:
                 self._feedback_recorder(target_station, prev_track, ev, pos_sec, dur_sec or None)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("mpv %s feedback recording failed: %s", ev, exc)
+
+        # Free offline buffer slot immediately on BAD
+        if ev == "BAD" and prev_track:
+            prev_vid = str(prev_track.get("video_id") or "").strip()
+            if self.audio_cache is not None and prev_vid:
+                self.audio_cache.delete_track(prev_vid)
+            if self._on_track_consumed is not None and target_station:
+                with suppress(Exception):
+                    self._on_track_consumed(target_station, "BAD")
 
         if not target_station:
             return self.get_state()
