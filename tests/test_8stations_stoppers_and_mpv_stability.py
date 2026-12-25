@@ -2147,6 +2147,143 @@ def test_all_11_stations_cross_dna_differentiation_mir_weights_and_negative_styl
         assert st.station_id in report_text
 
 
+def test_real_device_bad_hard_noise_filters_reject_fitness_vocaloid_vtuber_lyrics_and_idols(tmp_path: Path) -> None:
+    from src.models import is_blocked_noise_metadata
+
+    bad_samples = [
+        ("Fitness Channel", "CARDIO DANCE FITNESS"),
+        ("Creator", "Vocaloid Dubstep"),
+        ("Hatsune Miku", "Melt"),
+        ("GUMI", "Echo"),
+        ("HIMEHINA", "Lia"),
+        ("Hatsuboshi Gakuen", "Fighting My Way"),
+        ("初星学園", "Campus Mode"),
+        ("Some Artist", "《歌詞付き》 夜に駆ける"),
+        ("ILLIT", "Magnetic"),
+        ("BOYNEXTDOOR", "Earth, Wind & Fire"),
+        ("SixTONES", "Imitation Rain"),
+        ("Chotokkyu", "The End For Beginning"),
+        ("MORE STAR", "ANKI WITH ME"),
+        ("Channel", "Amazing Gaming Music Mix"),
+        ("Artist", "Breakcore Mix"),
+        ("Hololive", "Original Song"),
+        ("Nijisanji", "Original Track"),
+    ]
+    for artist, title in bad_samples:
+        assert is_blocked_noise_metadata(artist=artist, title=title) is True, (artist, title)
+        item = {
+            "videoType": "MUSIC_VIDEO_TYPE_ATV",
+            "title": title,
+            "artists": [{"name": artist, "id": "UC_TEST"}],
+            "album": {"name": "Test Album"},
+        }
+        assert is_slop_or_unofficial(item, allow_instrumental=False) is True, (artist, title)
+        assert is_slop_or_unofficial(item, allow_instrumental=True) is True, (artist, title)
+
+    good_samples = [
+        ("Connor Price", "Spinnin"),
+        ("Chris Lake", "Turn Off The Lights"),
+        ("Vaundy", "踊り子"),
+        ("Nujabes", "Feather"),
+        ("Fugees", "Ready or Not"),
+    ]
+    for artist, title in good_samples:
+        assert is_blocked_noise_metadata(artist=artist, title=title) is False, (artist, title)
+        item = {
+            "videoType": "MUSIC_VIDEO_TYPE_ATV",
+            "title": title,
+            "artists": [{"name": artist, "id": "UC_GOOD"}],
+            "album": {"name": "Official Album"},
+        }
+        assert is_slop_or_unofficial(item, allow_instrumental=False) is False, (artist, title)
+
+    # CandidatePoolDigger._ingest also drops noise tracks even on mixed/japanese_only stations
+    class NoiseStubYT(YouTubeMusicAdapter):
+        def resolve_track(self, artist: str, title: str, *, isrc: str | None = None):
+            from src.models import PlaybackResolution
+
+            return PlaybackResolution(
+                platform="youtube_music",
+                platform_track_id="SEED_MIXED_1",
+                title=title,
+                artist=artist,
+                artist_browse_id=None,
+            )
+
+        def get_related_tracks(self, platform_track_id: str, **kwargs):
+            return [
+                TrackEntity.build(artist="ILLIT", title="Magnetic", view_count=500_000, video_id="N1", source="watch_playlist"),
+                TrackEntity.build(artist="HIMEHINA", title="Song", view_count=500_000, video_id="N2", source="watch_playlist"),
+                TrackEntity.build(artist="DJ", title="CARDIO DANCE FITNESS", view_count=500_000, video_id="N3", source="watch_playlist"),
+                TrackEntity.build(artist="Uploader", title="《歌詞付き》Track", view_count=500_000, video_id="N4", source="watch_playlist"),
+                TrackEntity.build(artist="Kiefer", title="Memories", view_count=500_000, video_id="OK1", source="watch_playlist"),
+            ]
+
+        def is_video_embeddable(self, video_id: str) -> bool:
+            return True
+
+    db = RadioDatabase(tmp_path / "noise_pool.db")
+    st = {s.station_id: s for s in default_theory_stations()}["lofi_jazz_sampling"]
+    digger = CandidatePoolDigger(db=db, yt_adapter=NoiseStubYT())
+    summary = digger.dig_station(st, target_pool_size=10)
+    assert summary["added"] == 1
+    assert summary["skipped_blocked_30d"] >= 4
+    unheard = db.get_eligible_candidates("lofi_jazz_sampling", max_popularity_views=st.max_popularity_views)
+    assert [t.video_id for t in unheard] == ["OK1"]
+
+
+def test_real_device_good_bad_scoring_penalizes_ballads_and_pop_edm_and_favors_groove_hooks(tmp_path: Path) -> None:
+    from src.recommender.calibrate_profile import default_station_profile_vectors
+
+    by_id = {s.station_id: s for s in default_theory_stations()}
+    db = RadioDatabase(tmp_path / "gb_cal.db")
+
+    groove_mir = [0.55, 0.85, 0.82, 0.78, 0.50, 0.55, 0.52, 0.45, 0.55, 0.25, 0.80, 0.65, 0.70, 0.82, 0.88, 0.65]
+    beatless_mir = [0.35, 0.25, 0.20, 0.18, 0.60, 0.65, 0.55, 0.86, 0.40, 0.20, 0.45, 0.78, 0.70, 0.82, 0.88, 0.65]
+
+    checks = [
+        (
+            "edm_dance_party",
+            TrackEntity.build(artist="Chris Lake", title="Turn Off The Lights", tags=["house"], view_count=1_000_000, video_id="EDM_G", source="watch_playlist", seed_artist="Justice", cooccurrence_count=2, deezer_id=1, deezer_bpm=126.0, mir_vector=groove_mir),
+            TrackEntity.build(artist="Steve Aoki", title="Tropical House Pop", tags=["tropical house"], view_count=1_000_000, video_id="EDM_B", source="watch_playlist", seed_artist="Sam Feldt", cooccurrence_count=2, deezer_id=2, deezer_bpm=126.0, mir_vector=groove_mir),
+        ),
+        (
+            "jpop_citypop_groove",
+            TrackEntity.build(artist="Vaundy", title="踊り子", tags=["city pop", "funk"], view_count=1_000_000, video_id="JP_G", source="watch_playlist", seed_artist="SIRUP", cooccurrence_count=2, deezer_id=3, deezer_bpm=112.0, mir_vector=groove_mir),
+            TrackEntity.build(artist="GLAY", title="HOWEVER (バラード)", tags=["ballad"], view_count=1_000_000, video_id="JP_B", source="watch_playlist", seed_artist="Ballad", cooccurrence_count=2, deezer_id=4, deezer_bpm=112.0, mir_vector=beatless_mir),
+        ),
+        (
+            "lofi_jazz_sampling",
+            TrackEntity.build(artist="Nujabes", title="Feather", tags=["jazz hop"], view_count=1_000_000, video_id="LF_G", source="watch_playlist", seed_artist="saib.", cooccurrence_count=2, deezer_id=5, deezer_bpm=86.0, mir_vector=groove_mir),
+            TrackEntity.build(artist="Singer", title="Sono solo parole", tags=["ballad"], view_count=1_000_000, video_id="LF_B", source="watch_playlist", seed_artist="Ballad", cooccurrence_count=2, deezer_id=6, deezer_bpm=86.0, mir_vector=beatless_mir),
+        ),
+        (
+            "old_school_hiphop",
+            TrackEntity.build(artist="Fugees", title="Ready or Not", tags=["boom bap"], view_count=1_000_000, video_id="OS_G", source="watch_playlist", seed_artist="Pharoahe Monch", cooccurrence_count=2, deezer_id=7, deezer_bpm=92.0, mir_vector=groove_mir),
+            TrackEntity.build(artist="Artist", title="Butter", tags=["ambient"], view_count=1_000_000, video_id="OS_B", source="watch_playlist", seed_artist="Slow", cooccurrence_count=2, deezer_id=8, deezer_bpm=92.0, mir_vector=beatless_mir),
+        ),
+        (
+            "us_hiphop_bouncy",
+            TrackEntity.build(artist="Connor Price", title="Spinnin", tags=["bouncy rap"], view_count=1_000_000, video_id="US_G", source="watch_playlist", seed_artist="Nic D", cooccurrence_count=2, deezer_id=9, deezer_bpm=104.0, mir_vector=groove_mir),
+            TrackEntity.build(artist="Cruiser", title="Chicano Oldies Drill", tags=["chicano oldies", "drill"], view_count=1_000_000, video_id="US_B", source="watch_playlist", seed_artist="Other", cooccurrence_count=2, deezer_id=10, deezer_bpm=104.0, mir_vector=groove_mir),
+        ),
+    ]
+    for sid, good_tr, bad_tr in checks:
+        st = by_id[sid]
+        _c, _w = default_station_profile_vectors(sid)
+        bandit = ContextualBanditRecommender(
+            station_id=sid,
+            seed_tags=st.seed_tags,
+            model_path=tmp_path / f"gb_{sid}.pkl",
+            station_config=st,
+            db=db,
+        )
+        ranked = bandit.rank_candidates([bad_tr, good_tr], seen_artists=set(), max_popularity_views=500_000_000, limit=2)
+        assert ranked[0].track.video_id == good_tr.video_id, (sid, [(r.track.video_id, r.score) for r in ranked])
+        assert ranked[0].score > ranked[1].score + 0.35, (sid, [(r.track.video_id, r.score) for r in ranked])
+
+
+
 
 
 

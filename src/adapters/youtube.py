@@ -20,6 +20,7 @@ from src.models import (
     PlaybackResolution,
     TrackEntity,
     has_japanese_metadata,
+    is_blocked_noise_metadata,
     normalize_text,
 )
 
@@ -62,6 +63,8 @@ _JP_ROMANIZED_IDOL_GROUPS = frozenset(
         "chotokkyu",
         "bullet train",
         "more star",
+        "illit",
+        "boynextdoor",
     }
 )
 
@@ -399,6 +402,20 @@ def is_slop_or_unofficial(
     nfkc_title = _nfkc(raw_title)
     nfkc_artist = _nfkc(artist)
     artists = item.get("artists") or []
+    artist_names = [str(a.get("name") or "") for a in artists if isinstance(a, dict) and a.get("name")]
+    album_obj = item.get("album")
+    album_name = str(album_obj.get("name") or "") if isinstance(album_obj, dict) else str(album_obj or "")
+    if is_blocked_noise_metadata(
+        title=raw_title,
+        raw_title=str(item.get("raw_title") or ""),
+        artist=artist,
+        channel=str(item.get("channel") or item.get("author") or ""),
+        channel_title=str(item.get("channel_title") or item.get("channelTitle") or ""),
+        description=str(item.get("description") or ""),
+        album=album_name,
+        extra_texts=artist_names,
+    ):
+        return True
     first_artist_id = (
         str(artists[0].get("id") or "").strip()
         if artists and isinstance(artists[0], dict)
@@ -739,6 +756,8 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
         alt_reject_re = _ALT_REJECT_ALLOW_INST_RE if allow_instrumental else _ALT_REJECT_RE
 
         def _is_rejected_title(raw_title: str, channel_name: str) -> bool:
+            if is_blocked_noise_metadata(title=raw_title, artist=channel_name, channel=channel_name):
+                return True
             t_nfkc = _nfkc(raw_title)
             c_nfkc = _nfkc(channel_name)
             if alt_reject_re.search(t_nfkc) or alt_reject_re.search(c_nfkc):

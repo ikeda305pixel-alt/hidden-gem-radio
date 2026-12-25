@@ -93,38 +93,135 @@ DEFAULT_STATION_NEGATIVE_STYLES: dict[str, tuple[str, ...]] = {
     ),
     "us_hiphop_bouncy": (
         "hardstyle", "heavy metal", "death metal", "drill", "lullaby", "ambient", "classical", "enka", "opera",
-        "salsa", "mariachi",
+        "salsa", "mariachi", "chicano oldies",
     ),
     "japan_hiphop_street": (
         "enka", "lullaby", "idol", "anime opening", "hardstyle", "heavy metal", "death metal", "classical", "mariachi",
     ),
     "edm_dance_party": (
         "ukg", "uk garage", "2-step", "speed garage", "bassline", "lo-fi", "lofi", "boom bap",
-        "acoustic ballad", "ballad", "drill", "heavy metal", "death metal", "enka", "lullaby",
+        "acoustic ballad", "ballad", "drill", "heavy metal", "death metal", "enka", "lullaby", "tropical house",
     ),
     "ukg_bass_bounce": (
         "big room", "hardstyle", "trance", "dubstep", "riddim", "lo-fi", "lofi",
-        "acoustic ballad", "ballad", "heavy metal", "enka", "salsa", "mariachi",
+        "acoustic ballad", "ballad", "heavy metal", "enka", "salsa", "mariachi", "tropical house",
     ),
     "melodic_rap_alt": (
         "hardstyle", "salsa", "merengue", "bachata", "cumbia", "mariachi", "enka",
         "happy hardcore", "gabber", "classical",
     ),
     "jpop_citypop_groove": (
-        "heavy metal", "death metal", "hardstyle", "drill", "dubstep", "screamo", "enka", "gabber", "chicano oldies",
+        "heavy metal", "death metal", "hardstyle", "drill", "dubstep", "screamo", "enka", "gabber",
+        "chicano oldies", "ballad", "バラード",
     ),
     "old_school_hiphop": (
         "hyperpop", "rage trap", "drill", "hardstyle", "dubstep", "edm", "big room", "trance",
-        "salsa", "mariachi", "enka", "lullaby",
+        "salsa", "mariachi", "enka", "lullaby", "ballad", "ambient",
     ),
     "lofi_jazz_sampling": (
         "hardstyle", "dubstep", "big room", "edm", "drill", "heavy metal", "death metal",
-        "screamo", "gabber", "happy hardcore", "riddim",
+        "screamo", "gabber", "happy hardcore", "riddim", "ballad", "バラード", "ambient", "sleep music",
     ),
     "fast_furious_drive": (
         "salsa", "merengue", "bachata", "cumbia", "mariachi", "chicano oldies", "oldies", "hardstyle", "drill",
     ),
 }
+
+# Real-device GOOD/BAD calibration (~100 feedback samples): beatless ballads vs groove+hook winners
+_PURE_BALLAD_META_RE = re.compile(
+    r"(?:\b(?:piano\s+ballad|acoustic\s+ballad|slow\s+ballad|power\s+ballad|ballad|"
+    r"sono\s+solo\s+parole|duvet)\b|(?:バラード|ラブバラード|泣ける曲))",
+    re.IGNORECASE,
+)
+STATION_GOOD_AFFINITY_RE: dict[str, re.Pattern[str]] = {
+    "us_hiphop_bouncy": re.compile(
+        r"\b(?:connor\s+price|nic\s+d|shotgun\s+willy|bbno|kyle|bouncy\s+rap|bounce)\b",
+        re.IGNORECASE,
+    ),
+    "fast_furious_drive": re.compile(
+        r"\b(?:delinquent\s+habits|teriyaki\s+boyz|g-?eazy|dembow|reggaeton|street\s+drive)\b",
+        re.IGNORECASE,
+    ),
+    "edm_dance_party": re.compile(
+        r"\b(?:chris\s+lake|riton|justice|tech\s+house|french\s+electro|bass\s+house|avicii|calvin\s+harris)\b",
+        re.IGNORECASE,
+    ),
+    "ukg_bass_bounce": re.compile(
+        r"\b(?:mph|notion|sammy\s+virji|interplanetary\s+criminal|conducta|oppidan|2-?step|speed\s+garage|uk\s+garage|ukg)\b",
+        re.IGNORECASE,
+    ),
+    "jpop_citypop_groove": re.compile(
+        r"(?:\b(?:vaundy|sirup|sakanaction|hybs|suchmos|kroi|nulbarich|city\s*pop|funk)\b|サカナクション)",
+        re.IGNORECASE,
+    ),
+    "lofi_jazz_sampling": re.compile(
+        r"\b(?:nujabes|saib\.?|j\s*dilla|uyama\s+hiroto|haruka\s+nakamura|jazz\s*hop|jazzy\s+beats?)\b",
+        re.IGNORECASE,
+    ),
+    "old_school_hiphop": re.compile(
+        r"\b(?:fugees|pharoahe\s+monch|raekwon|pharcyde|mobb\s+deep|gang\s+starr|tribe\s+called\s+quest|boom\s+bap)\b",
+        re.IGNORECASE,
+    ),
+}
+STATION_SOFT_PENALTY_RE: dict[str, re.Pattern[str]] = {
+    "edm_dance_party": re.compile(
+        r"\b(?:steve\s+aoki|sam\s+feldt|cheat\s+codes|tropical\s+house|future\s+bass\s+pop)\b",
+        re.IGNORECASE,
+    ),
+    "ukg_bass_bounce": re.compile(
+        r"\b(?:steve\s+aoki|sam\s+feldt|cheat\s+codes|tropical\s+house)\b",
+        re.IGNORECASE,
+    ),
+    "jpop_citypop_groove": re.compile(
+        r"\b(?:lemon|however|slow\s+ballad|love\s+ballad)\b",
+        re.IGNORECASE,
+    ),
+    "lofi_jazz_sampling": re.compile(
+        r"\b(?:sono\s+solo\s+parole|duvet|butter|sleep\s+music|rain\s+sounds)\b",
+        re.IGNORECASE,
+    ),
+    "old_school_hiphop": re.compile(
+        r"\b(?:butter|slow\s+ballad|mumble\s+rap)\b",
+        re.IGNORECASE,
+    ),
+}
+
+
+def score_station_good_bad_calibration(
+    station_id: str,
+    meta_text: str,
+    *,
+    has_mir_vector: bool = False,
+    mir_vec: np.ndarray | None = None,
+    t5_score: float | None = None,
+    already_neg_hit: bool = False,
+) -> float:
+    """Apply real-device GOOD/BAD calibration adjustment (beatless ballad penalty + groove/hook boost + station affinity)."""
+    adj = 0.0
+    if not already_neg_hit and _PURE_BALLAD_META_RE.search(meta_text):
+        adj -= 0.28
+    if has_mir_vector and mir_vec is not None and len(mir_vec) >= 8:
+        a2_clarity = float(mir_vec[1])
+        a4_bass = float(mir_vec[3])
+        b4_hpr = float(mir_vec[7])
+        if a2_clarity < 0.38 and a4_bass < 0.32 and b4_hpr > 0.72:
+            adj -= 0.24
+    if (
+        mir_vec is not None
+        and len(mir_vec) >= 4
+        and t5_score is not None
+        and float(mir_vec[1]) >= 0.70
+        and float(mir_vec[3]) >= 0.55
+        and float(t5_score) >= 0.78
+    ):
+        adj += 0.08
+    good_re = STATION_GOOD_AFFINITY_RE.get(station_id)
+    if good_re is not None and good_re.search(meta_text):
+        adj += 0.16
+    soft_re = STATION_SOFT_PENALTY_RE.get(station_id)
+    if soft_re is not None and soft_re.search(meta_text):
+        adj -= 0.28
+    return adj
 
 _NEG_STYLE_REGEX_CACHE: dict[tuple[str, ...], re.Pattern[str]] = {}
 
@@ -903,19 +1000,31 @@ class ContextualBanditRecommender:
             if bpm_adj != 0.0:
                 total_scores[idx] += bpm_adj
                 exploit_scores[idx] += bpm_adj
-            if neg_re is not None:
-                meta_text = " ".join(
-                    [
-                        track.title or "",
-                        track.artist or "",
-                        " ".join(track.tags or []),
-                        track.discovery_route or "",
-                        track.seed_artist or "",
-                    ]
-                )
-                if neg_re.search(meta_text):
-                    total_scores[idx] -= 0.45
-                    exploit_scores[idx] -= 0.45
+            meta_text = " ".join(
+                [
+                    track.title or "",
+                    track.artist or "",
+                    " ".join(track.tags or []),
+                    track.discovery_route or "",
+                    track.seed_artist or "",
+                ]
+            )
+            neg_hit = False
+            if neg_re is not None and neg_re.search(meta_text):
+                total_scores[idx] -= 0.45
+                exploit_scores[idx] -= 0.45
+                neg_hit = True
+            gb_adj = score_station_good_bad_calibration(
+                self.station_id,
+                meta_text,
+                has_mir_vector=bool(track.mir_vector),
+                mir_vec=X_mir[idx],
+                t5_score=float(X_theory[idx, 4]),
+                already_neg_hit=neg_hit,
+            )
+            if gb_adj != 0.0:
+                total_scores[idx] += gb_adj
+                exploit_scores[idx] += gb_adj
 
         # Stage 3 Consecutive-Seed Penalty: strongly penalize candidates sharing seed_artist
         # with the recent 2-3 played tracks to prevent single-seed loops.

@@ -305,6 +305,9 @@ stations:
       - Eminem
       - Social House
       - Paul Russell
+      - Connor Price
+      - Nic D
+      - Shotgun Willy
     spotify_anchor_seeds:
       - "bbno$ - edamame"
       - "bbno$ - bag or die"
@@ -330,6 +333,9 @@ stations:
       - "Blanco Brown - The Git Up"
       - "Kent Jones - Don't Mind"
       - "Lil Nas X - HOLIDAY"
+      - "Connor Price - Spinnin"
+      - "Nic D - Fine Apple"
+      - "Shotgun Willy - Oreo"
     pes_anchors: []
     emily_anchors: []
     discovery_queries: []
@@ -347,6 +353,7 @@ stations:
       - "opera"
       - "salsa"
       - "mariachi"
+      - "chicano oldies"
 
   - station_id: japan_hiphop_street
     name: 邦ラップ ストリート
@@ -439,6 +446,9 @@ stations:
       - Diplo
       - Kygo
       - Alesso
+      - Chris Lake
+      - Riton
+      - Justice
     spotify_anchor_seeds:
       - "Avicii - Gonna Love Ya"
       - "Avicii & Aluna - What Would I Change It To"
@@ -462,6 +472,9 @@ stations:
       - "DJ Snake - Taki Taki"
       - "Flo Rida - Club Can't Handle Me"
       - "Dua Lipa - New Rules"
+      - "Chris Lake - Turn Off The Lights"
+      - "Riton & Nightcrawlers - Friday"
+      - "Justice - D.A.N.C.E."
     pes_anchors:
       - "Data - Aerius Light"
       - "The xx - Crystalized (Rory Phillips Remix)"
@@ -486,6 +499,7 @@ stations:
       - "death metal"
       - "enka"
       - "lullaby"
+      - "tropical house"
 
   - station_id: ukg_bass_bounce
     name: 跳ねUKG ＆ ベース
@@ -552,6 +566,7 @@ stations:
       - "enka"
       - "salsa"
       - "mariachi"
+      - "tropical house"
 
   - station_id: melodic_rap_alt
     name: エモ切な メロディック
@@ -663,6 +678,8 @@ stations:
       - Vaundy
       - 星野源
       - 山下達郎
+      - サカナクション
+      - HYBS
     spotify_anchor_seeds:
       - "サザンオールスターズ - 栞のテーマ"
       - "桑田佳祐 - 波乗りジョニー"
@@ -674,6 +691,9 @@ stations:
       - "SIRUP - LOOP"
       - "Lucky Kilimanjaro - ひとりの夜を抜け"
       - "星野源 - 恋"
+      - "サカナクション - 新宝島"
+      - "Vaundy - 踊り子"
+      - "HYBS - Ride"
     pes_anchors: []
     emily_anchors: []
     discovery_queries: []
@@ -689,6 +709,8 @@ stations:
       - "enka"
       - "gabber"
       - "chicano oldies"
+      - "ballad"
+      - "バラード"
 
   - station_id: old_school_hiphop
     name: 90s オールドスクール
@@ -725,6 +747,9 @@ stations:
       - Digable Planets
       - Wu-Tang Clan
       - Slum Village
+      - Fugees
+      - Pharoahe Monch
+      - Raekwon
     spotify_anchor_seeds:
       - "The Pharcyde - Passin' Me By"
       - "The Pharcyde - Oh Shit"
@@ -738,6 +763,9 @@ stations:
       - "De La Soul - Stakes Is High"
       - "Digable Planets - Rebirth of Slick (Cool Like Dat)"
       - "Nas - The World Is Yours"
+      - "Fugees - Ready or Not"
+      - "Pharoahe Monch - Simon Says"
+      - "Raekwon - Ice Cream"
     pes_anchors: []
     emily_anchors: []
     discovery_queries: []
@@ -756,6 +784,8 @@ stations:
       - "mariachi"
       - "enka"
       - "lullaby"
+      - "ballad"
+      - "ambient"
 
   - station_id: lofi_jazz_sampling
     name: チル・Lo-Fi ＆ 元ネタ
@@ -794,6 +824,7 @@ stations:
       - Nomak
       - DJ Okawari
       - Bop Alloy
+      - "saib."
     spotify_anchor_seeds:
       - "Nujabes - Feather"
       - "Nujabes - Luv(sic) pt.2"
@@ -807,6 +838,7 @@ stations:
       - "Mac Ayres - Easy"
       - "PinkPantheress - Mosquito"
       - "DJ Okawari - Luv Letter"
+      - "saib. - In Your Arms"
     pes_anchors: []
     emily_anchors: []
     discovery_queries: []
@@ -824,6 +856,10 @@ stations:
       - "gabber"
       - "happy hardcore"
       - "riddim"
+      - "ballad"
+      - "バラード"
+      - "ambient"
+      - "sleep music"
 
   - station_id: fast_furious_drive
     name: ワイスピ・ドライブ
@@ -864,6 +900,7 @@ stations:
       - Maluma
       - Bad Bunny
       - Nicky Jam
+      - Delinquent Habits
     spotify_anchor_seeds:
       - "G-Eazy & Kehlani - Good Life"
       - "Black Eyed Peas, Ozuna & J. Rey Soul - Mamacita"
@@ -882,6 +919,7 @@ stations:
       - "Maluma - Felices los 4"
       - "Bad Bunny - Dakiti"
       - "Nicky Jam - El Perdon"
+      - "Delinquent Habits - Return of the Tres"
     pes_anchors: []
     emily_anchors: []
     discovery_queries: []

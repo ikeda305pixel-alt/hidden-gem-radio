@@ -316,7 +316,7 @@ class CandidatePoolDigger:
         skipped_seed_cap = 0
         skipped_low_views = 0
 
-        from src.models import has_japanese_metadata
+        from src.models import has_japanese_metadata, is_blocked_noise_metadata
 
         def _ingest(tracks: list[TrackEntity], seed_artist_key: str, label: str) -> None:
             nonlocal skipped_popular, skipped_blocked, skipped_known, skipped_region_mismatch, skipped_familiar_artist
@@ -330,6 +330,13 @@ class CandidatePoolDigger:
                 # so the replacement pass below can rescue it via OMV / Official Lyric Video.
                 if tr.video_id in blacklisted_vids and not embed_check_enabled:
                     skipped_known += 1
+                    continue
+                if is_blocked_noise_metadata(
+                    title=tr.title,
+                    artist=tr.artist,
+                    extra_texts=[*tr.tags],
+                ):
+                    skipped_blocked += 1
                     continue
                 artist_tokens = _expand_artist_exclusion_tokens(tr.artist)
                 if artist_tokens & blocked_artists:

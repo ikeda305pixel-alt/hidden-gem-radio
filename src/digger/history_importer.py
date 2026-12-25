@@ -135,6 +135,7 @@ _US_HIPHOP_ARTISTS = {
     "outkast", "anderson paak", "mac miller", "logic", "big sean",
     "lil yachty", "social house", "dj shadow", "run the jewels", "cardi b",
     "iggy azalea", "paul russell", "blanco brown", "kent jones", "tha supreme",
+    "connor price", "nic d", "shotgun willy",
 }
 _US_HIPHOP_KW_RE = re.compile(
     r"\b(?:hip\s*hop|rap|trap|drill|808|bouncy\s*rap|boom\s*bap|freestyle|cypher|gangsta)\b",
@@ -167,6 +168,7 @@ _EDM_ARTISTS = {
     "bakermat", "la roux", "gamper dadoni", "snakehips", "dj snake",
     "flo rida", "ellie goulding", "dua lipa", "justin bieber", "mike perry",
     "sam smith", "kim petras", "chris brown", "rihanna", "elite force", "data",
+    "chris lake", "riton", "justice",
 }
 _EDM_KW_RE = re.compile(
     r"\b(?:remix|edm|house|techno|trance|dnb|drum\s*and\s*bass|"
@@ -226,6 +228,7 @@ _JPOP_CITYPOP_ARTISTS = {
     "one ok rock", "asian kung fu generation", "sekai no owari", "milet", "yama",
     "yuuri", "tani yuuki", "meiko nakahara", "junko ohashi", "takako mamiya",
     "omega tribe", "masayoshi takanaka", "ryuichi sakamoto", "mondo grosso", "lamp",
+    "hybs",
 }
 _OLD_SCHOOL_HIPHOP_ARTISTS = {
     "the pharcyde", "pharcyde", "mobb deep", "2pac", "tupac", "a tribe called quest",
@@ -236,6 +239,7 @@ _OLD_SCHOOL_HIPHOP_ARTISTS = {
     "del the funky homosapien", "camp lo", "eric b rakim", "rakim", "public enemy",
     "nwa", "ice cube", "dr dre", "warren g", "method man", "raekwon",
     "ghostface killah", "gza", "big pun", "az", "fugees", "lauryn hill",
+    "pharoahe monch",
 }
 _OLD_SCHOOL_HIPHOP_KW_RE = re.compile(
     r"\b(?:boom\s*bap|jazz\s*rap|90s\s*hip\s*hop|old\s*school\s*hip\s*hop|"
@@ -249,7 +253,7 @@ _LOFI_JAZZ_SAMPLING_ARTISTS = {
     "kenichiro nishihara", "re plus", "michita", "tsutchie", "force of nature",
     "dj krush", "knxwledge", "madlib", "flying lotus", "tom misch", "masego",
     "fkj", "loyle carner", "alfa mist", "robert glasper", "erykah badu",
-    "d angelo", "sade",
+    "d angelo", "sade", "saib", "saib.",
 }
 _LOFI_JAZZ_SAMPLING_KW_RE = re.compile(
     r"(?:\b(?:lo-?fi|lofi|jazz\s*hop|jazzy\s*beats?|jazzy\s*hip\s*hop|chillhop|"
@@ -279,7 +283,7 @@ _FAST_FURIOUS_DRIVE_ARTISTS: frozenset[str] = frozenset(
         "rauw alejandro", "karol g", "becky g", "tego calderon", "wisin",
         "yandel", "wisin yandel", "plan b", "el alfa", "arcangel", "feid",
         "jhay cortez", "jhayco", "manuel turizo", "sech", "zion lennox",
-        "2 chainz", "tyga", "lil jon", "fat joe",
+        "2 chainz", "tyga", "lil jon", "fat joe", "delinquent habits",
     }
 )
 _FAST_FURIOUS_DRIVE_KW_RE = re.compile(

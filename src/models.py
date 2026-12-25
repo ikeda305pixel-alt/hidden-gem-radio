@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -268,6 +269,50 @@ def is_japanese_music_entity(artist: str, title: str = "") -> bool:
     # Also check individual tokens in collab strings (e.g. "imase & Punpee")
     for p_norm in split_artist_credits(artist):
         if p_norm in _JAPANESE_ENGLISH_ARTISTS:
+            return True
+    return False
+
+
+# Real-device BAD noise categories: fitness/personal-lyric/gaming/nightcore/breakcore,
+# vocaloid/vtuber/idol-game, and out-of-target idol/K-POP groups.
+_HARD_NOISE_META_RE = re.compile(
+    r"(?:\b(?:cardio|fitness|dance\s+workout|workout\s+mix|amazing\s+gaming\s+music|"
+    r"gaming\s+music|nightcore|breakcore|"
+    r"vocaloid|gumi|hatsune\s+miku|vtuber|v-?tuber|himehina|hatsuboshi\s+gakuen|"
+    r"hololive|nijisanji|"
+    r"illit|boynextdoor|sixtones|chotokkyu|more\s+star)\b|"
+    r"(?:歌詞付き|歌詞付|初星学園|にじさんじ|ホロライブ|ボカロ|超特急))",
+    re.IGNORECASE,
+)
+
+
+def is_blocked_noise_metadata(
+    *,
+    title: str = "",
+    raw_title: str = "",
+    artist: str = "",
+    channel: str = "",
+    channel_title: str = "",
+    description: str = "",
+    album: str = "",
+    extra_texts: list[str] | None = None,
+) -> bool:
+    """Return True if any metadata field matches real-device BAD hard-excluded noise categories."""
+    fields = [
+        title,
+        raw_title,
+        artist,
+        channel,
+        channel_title,
+        description,
+        album,
+        *(extra_texts or []),
+    ]
+    for raw in fields:
+        if not raw:
+            continue
+        norm = unicodedata.normalize("NFKC", str(raw))
+        if _HARD_NOISE_META_RE.search(norm):
             return True
     return False
 
