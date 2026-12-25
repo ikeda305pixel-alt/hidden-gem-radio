@@ -20,6 +20,10 @@ from src.adapters.audio_stream import AudioStreamResolver
 from src.adapters.deezer import DeezerClient
 from src.adapters.mpv_player import MpvLocalPlayer
 from src.adapters.youtube import YouTubeMusicAdapter
+from src.analytics.feedback_report import (
+    format_report_markdown,
+    generate_feedback_report,
+)
 from src.db import RadioDatabase, sanitize_video_id
 from src.digger.history_importer import generate_stations_yaml
 from src.digger.pool import CandidatePoolDigger
@@ -810,6 +814,15 @@ def create_app(
         status = runtime.get_offline_cache_status()
         status["triggered"] = True
         return status
+
+    # --- Feedback Auto-Analysis Report API ---
+    @app.get("/api/analytics/feedback-report")
+    def api_analytics_feedback_report(
+        days: int | None = Query(default=None, ge=1, le=3650),
+    ) -> dict[str, Any]:
+        report = generate_feedback_report(str(runtime.db.db_path), days=days)
+        markdown = format_report_markdown(report)
+        return {"report": report, "markdown": markdown}
 
     # --- Server-side Native mpv Remote Control Endpoints ---
     @app.get("/api/local-player/state")

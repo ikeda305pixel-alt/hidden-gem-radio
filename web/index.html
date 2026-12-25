@@ -570,6 +570,142 @@
       opacity: 0.65;
       cursor: wait;
     }
+
+    .report-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1200;
+      background: rgba(5, 8, 16, 0.78);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .report-modal-backdrop.open {
+      display: flex;
+    }
+
+    .report-modal {
+      width: 100%;
+      max-width: 780px;
+      max-height: 86vh;
+      display: flex;
+      flex-direction: column;
+      background: #101725;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+    }
+
+    .report-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(17, 24, 39, 0.96);
+      flex-wrap: wrap;
+    }
+
+    .report-modal-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .report-modal-body {
+      padding: 16px;
+      overflow-y: auto;
+      font-size: 0.86rem;
+      line-height: 1.5;
+    }
+
+    .report-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .report-kpi-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+
+    .report-kpi-val {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+
+    .report-kpi-label {
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .report-section-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #bae6fd;
+      margin: 14px 0 6px;
+    }
+
+    .report-table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .report-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.78rem;
+    }
+
+    .report-table th, .report-table td {
+      padding: 6px 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    .report-table th.num, .report-table td.num {
+      text-align: right;
+    }
+
+    .report-chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .report-chip {
+      font-size: 0.74rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(248, 113, 113, 0.16);
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      color: #fecaca;
+    }
+
+    .report-rec-list {
+      margin: 6px 0 0;
+      padding-left: 18px;
+    }
+
+    .report-rec-list li {
+      margin-bottom: 4px;
+      color: #e5e7eb;
+    }
   </style>
 </head>
 <body>
@@ -582,6 +718,7 @@
       <div class="header-right">
         <span class="offline-cache-pill" id="offlineCacheBadge" title="オフライン音声バッファ在庫">💾 0曲 / 0MB</span>
         <button class="offline-prefetch-btn" id="btnOfflinePrefetch" type="button" title="オフライン音声バッファを今すぐ補充">📥 今すぐ補充</button>
+        <button class="offline-prefetch-btn" id="btnFeedbackReport" type="button" title="GOOD/BAD フィードバック自動分析レポート">📊 分析</button>
         <button class="mode-toggle-btn" id="btnModeToggle" type="button">音声モード（裏再生◎）</button>
         <div class="status-pill" id="statusPill">局を読み込み中...</div>
       </div>
@@ -684,6 +821,25 @@
     </section>
   </main>
 
+  <div id="feedbackReportModal" class="report-modal-backdrop" role="dialog" aria-modal="true" aria-label="フィードバック自動分析レポート">
+    <div class="report-modal">
+      <div class="report-modal-header">
+        <strong>📊 フィードバック自動分析レポート</strong>
+        <div class="report-modal-actions">
+          <select id="feedbackReportDaysSelect" class="select-input" style="min-width:100px;padding:4px 8px;font-size:0.76rem;" aria-label="集計期間">
+            <option value="">全期間</option>
+            <option value="7">直近 7 日</option>
+            <option value="30">直近 30 日</option>
+          </select>
+          <button id="btnCopyFeedbackReport" class="offline-prefetch-btn" type="button">📋 レポートをコピー</button>
+          <span id="feedbackReportCopyStatus" style="font-size:0.74rem;color:#86efac;"></span>
+          <button id="btnCloseFeedbackReport" class="offline-prefetch-btn" type="button" aria-label="閉じる">✕</button>
+        </div>
+      </div>
+      <div id="feedbackReportBody" class="report-modal-body">読み込み中...</div>
+    </div>
+  </div>
+
   <script src="https://www.youtube.com/iframe_api"></script>
   <script>
     const state = {
@@ -723,6 +879,7 @@
       localPollTickCount: 0,
       offlineCacheStatus: null,
       offlineCacheByStation: {},
+      lastFeedbackReportMarkdown: "",
       isSeekingAudioBar: false,
       consecutiveAudioErrors: 0,
       audioTrackRetryCount: 0,
@@ -748,6 +905,13 @@
       statusPill: document.getElementById("statusPill"),
       offlineCacheBadge: document.getElementById("offlineCacheBadge"),
       btnOfflinePrefetch: document.getElementById("btnOfflinePrefetch"),
+      btnFeedbackReport: document.getElementById("btnFeedbackReport"),
+      feedbackReportModal: document.getElementById("feedbackReportModal"),
+      btnCloseFeedbackReport: document.getElementById("btnCloseFeedbackReport"),
+      btnCopyFeedbackReport: document.getElementById("btnCopyFeedbackReport"),
+      feedbackReportDaysSelect: document.getElementById("feedbackReportDaysSelect"),
+      feedbackReportCopyStatus: document.getElementById("feedbackReportCopyStatus"),
+      feedbackReportBody: document.getElementById("feedbackReportBody"),
       btnModeToggle: document.getElementById("btnModeToggle"),
       ytPlayerBox: document.getElementById("ytPlayer"),
       audioArtworkBox: document.getElementById("audioArtworkBox"),
@@ -2906,9 +3070,197 @@
       }
     }
 
+    function escapeReportHtml(raw) {
+      return String(raw ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function renderFeedbackReport(report) {
+      if (!el.feedbackReportBody) return;
+      const summary = (report && report.summary) || {};
+      const stations = (report && report.stations) || [];
+      const win = (report && report.winning_patterns) || {};
+      const lose = (report && report.landmine_patterns) || {};
+      const recs = (report && report.recommendations) || [];
+      const hrText = summary.hit_rate_pct !== null && summary.hit_rate_pct !== undefined
+        ? `${Number(summary.hit_rate_pct).toFixed(1)}%`
+        : "-";
+
+      const stationRows = stations.map((s) => {
+        const sHr = s.hit_rate_pct !== null && s.hit_rate_pct !== undefined
+          ? `${Number(s.hit_rate_pct).toFixed(1)}%`
+          : "-";
+        const gBpm = s.good_avg_bpm !== null && s.good_avg_bpm !== undefined ? s.good_avg_bpm : "-";
+        const bBpm = s.bad_avg_bpm !== null && s.bad_avg_bpm !== undefined ? s.bad_avg_bpm : "-";
+        return `<tr>
+          <td>${escapeReportHtml(s.station_name || s.station_id)}</td>
+          <td class="num">${s.good_count || 0}</td>
+          <td class="num">${s.bad_count || 0}</td>
+          <td class="num">${escapeReportHtml(sHr)}</td>
+          <td class="num">${escapeReportHtml(gBpm)}</td>
+          <td class="num">${escapeReportHtml(bBpm)}</td>
+        </tr>`;
+      }).join("");
+
+      const topGood = (win.top_routes_seeds || []).map((x) => {
+        const xHr = x.hit_rate_pct !== null && x.hit_rate_pct !== undefined
+          ? `${Number(x.hit_rate_pct).toFixed(1)}%`
+          : "-";
+        return `<li><strong>${escapeReportHtml(x.key)}</strong> — GOOD ${x.good_count} / BAD ${x.bad_count} (${escapeReportHtml(xHr)})</li>`;
+      }).join("") || "<li>まだ十分なサンプルがありません</li>";
+
+      const bpmDist = win.good_bpm_distribution || {};
+      const bpmLine = bpmDist.count > 0
+        ? `P25–P75: ${bpmDist.p25}–${bpmDist.p75} BPM（中央値 ${bpmDist.median} / 平均 ${bpmDist.avg}, n=${bpmDist.count}）`
+        : "データなし";
+
+      const mir = win.good_mir_layer_averages || {};
+      const mirLine = mir.sample_count > 0
+        ? `リズム ${mir.rhythm_groove ?? "-"} / 和声 ${mir.harmony_tonality ?? "-"} / 音色 ${mir.timbre_loudness ?? "-"} / カルト ${mir.scene_cult ?? "-"}`
+        : "データなし";
+
+      const badSeeds = (lose.top_bad_seeds_routes || []).map((x) => {
+        const xHr = x.hit_rate_pct !== null && x.hit_rate_pct !== undefined
+          ? `${Number(x.hit_rate_pct).toFixed(1)}%`
+          : "-";
+        return `<li><strong>${escapeReportHtml(x.key)}</strong> — BAD ${x.bad_count} / GOOD ${x.good_count} (${escapeReportHtml(xHr)})</li>`;
+      }).join("") || "<li>地雷シードは検出されていません</li>";
+
+      const noiseChips = (lose.bad_noise_tokens || []).map(
+        (t) => `<span class="report-chip">${escapeReportHtml(t.token)} (${t.bad_count})</span>`
+      ).join("") || `<span style="color:#94a3b8;font-size:0.78rem;">検出なし</span>`;
+
+      const recItems = recs.map((r) => `<li>${escapeReportHtml(r)}</li>`).join("");
+
+      el.feedbackReportBody.innerHTML = `
+        <div class="report-kpi-grid">
+          <div class="report-kpi-card"><div class="report-kpi-val">${escapeReportHtml(hrText)}</div><div class="report-kpi-label">全体ヒット率</div></div>
+          <div class="report-kpi-card"><div class="report-kpi-val">${summary.good_count || 0}</div><div class="report-kpi-label">GOOD</div></div>
+          <div class="report-kpi-card"><div class="report-kpi-val">${summary.bad_count || 0}</div><div class="report-kpi-label">BAD</div></div>
+          <div class="report-kpi-card"><div class="report-kpi-val">${summary.complete_count || 0}</div><div class="report-kpi-label">COMPLETE</div></div>
+        </div>
+        <div class="report-section-title">局別ヒット率・BPM</div>
+        <div class="report-table-wrap">
+          <table class="report-table">
+            <thead><tr><th>局名</th><th class="num">GOOD</th><th class="num">BAD</th><th class="num">ヒット率</th><th class="num">G-BPM</th><th class="num">B-BPM</th></tr></thead>
+            <tbody>${stationRows}</tbody>
+          </table>
+        </div>
+        <div class="report-section-title">勝ちパターン（GOOD 傾向）</div>
+        <ul class="report-rec-list">${topGood}</ul>
+        <div style="margin-top:6px;font-size:0.78rem;color:#cbd5e1;"><strong>GOOD BPM:</strong> ${escapeReportHtml(bpmLine)}</div>
+        <div style="font-size:0.78rem;color:#cbd5e1;"><strong>MIR 4層平均:</strong> ${escapeReportHtml(mirLine)}</div>
+        <div class="report-section-title">地雷パターン（BAD 傾向）</div>
+        <ul class="report-rec-list">${badSeeds}</ul>
+        <div style="margin-top:6px;font-size:0.78rem;color:#cbd5e1;"><strong>BAD 頻出ノイズ候補:</strong></div>
+        <div class="report-chip-list">${noiseChips}</div>
+        <div class="report-section-title">自動チューニング提案</div>
+        <ul class="report-rec-list">${recItems}</ul>
+      `;
+    }
+
+    async function loadFeedbackReport(daysVal) {
+      if (el.feedbackReportBody) {
+        el.feedbackReportBody.textContent = "分析中...";
+      }
+      if (el.feedbackReportCopyStatus) {
+        el.feedbackReportCopyStatus.textContent = "";
+      }
+      const query = daysVal ? `?days=${encodeURIComponent(daysVal)}` : "";
+      try {
+        const res = await fetchJson(`/api/analytics/feedback-report${query}`, {}, 8000);
+        state.lastFeedbackReportMarkdown = res.markdown || "";
+        renderFeedbackReport(res.report || {});
+      } catch (err) {
+        if (el.feedbackReportBody) {
+          el.feedbackReportBody.textContent = "レポート取得に失敗しました。サーバー接続を確認してください。";
+        }
+      }
+    }
+
+    function openFeedbackReportModal() {
+      if (el.feedbackReportModal && el.feedbackReportModal.classList) {
+        el.feedbackReportModal.classList.add("open");
+      }
+      const daysVal = el.feedbackReportDaysSelect ? el.feedbackReportDaysSelect.value : "";
+      loadFeedbackReport(daysVal);
+    }
+
+    function closeFeedbackReportModal() {
+      if (el.feedbackReportModal && el.feedbackReportModal.classList) {
+        el.feedbackReportModal.classList.remove("open");
+      }
+    }
+
+    async function copyFeedbackReportMarkdown() {
+      const md = state.lastFeedbackReportMarkdown || "";
+      if (!md) return;
+      let copied = false;
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(md);
+          copied = true;
+        }
+      } catch (_) {}
+      if (!copied && typeof document !== "undefined" && document.createElement && document.body) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = md;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          copied = true;
+        } catch (_) {}
+      }
+      if (el.feedbackReportCopyStatus) {
+        el.feedbackReportCopyStatus.textContent = copied ? "コピーしました" : "コピー失敗";
+      }
+      if (el.btnCopyFeedbackReport) {
+        const prev = "📋 レポートをコピー";
+        el.btnCopyFeedbackReport.textContent = copied ? "✓ コピー済み" : prev;
+        if (copied) {
+          setTimeout(() => {
+            if (el.btnCopyFeedbackReport) el.btnCopyFeedbackReport.textContent = prev;
+          }, 1800);
+        }
+      }
+    }
+
     if (el.btnOfflinePrefetch) {
       el.btnOfflinePrefetch.addEventListener("click", () => {
         triggerOfflinePrefetch();
+      });
+    }
+    if (el.btnFeedbackReport) {
+      el.btnFeedbackReport.addEventListener("click", () => {
+        openFeedbackReportModal();
+      });
+    }
+    if (el.btnCloseFeedbackReport) {
+      el.btnCloseFeedbackReport.addEventListener("click", () => {
+        closeFeedbackReportModal();
+      });
+    }
+    if (el.feedbackReportModal) {
+      el.feedbackReportModal.addEventListener("click", (evt) => {
+        if (evt && evt.target === el.feedbackReportModal) {
+          closeFeedbackReportModal();
+        }
+      });
+    }
+    if (el.feedbackReportDaysSelect) {
+      el.feedbackReportDaysSelect.addEventListener("change", () => {
+        loadFeedbackReport(el.feedbackReportDaysSelect.value);
+      });
+    }
+    if (el.btnCopyFeedbackReport) {
+      el.btnCopyFeedbackReport.addEventListener("click", () => {
+        copyFeedbackReportMarkdown();
       });
     }
 
