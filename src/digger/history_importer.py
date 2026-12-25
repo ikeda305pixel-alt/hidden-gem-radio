@@ -132,7 +132,7 @@ _US_HIPHOP_ARTISTS = {
     "asap rocky", "playboi carti", "gunna", "lil baby", "baby keem", "amine",
     "yung gravy", "snoop dogg", "kanye west", "pusha t", "joey bada", "jack harlow",
     "da baby", "dababy", "kodak black", "roddy ricch", "lil wayne", "50 cent",
-    "outkast", "anderson paak", "mac miller", "wiz khalifa", "logic", "big sean",
+    "outkast", "anderson paak", "mac miller", "logic", "big sean",
     "lil yachty", "social house", "dj shadow", "run the jewels", "cardi b",
     "iggy azalea", "paul russell", "blanco brown", "kent jones", "tha supreme",
 }
@@ -164,7 +164,7 @@ _EDM_ARTISTS = {
     "galantis", "alan walker", "david guetta avicii", "diplo", "dom dolla", "john summit",
     "gryffin", "showtek", "eric prydz", "deadmau5", "kaskade", "lane 8", "rufus du sol",
     "above beyond", "hardwell", "afrojack", "nicky romero", "oliver heldens", "meduza",
-    "bakermat", "la roux", "gamper dadoni", "snakehips", "dj snake", "daddy yankee",
+    "bakermat", "la roux", "gamper dadoni", "snakehips", "dj snake",
     "flo rida", "ellie goulding", "dua lipa", "justin bieber", "mike perry",
     "sam smith", "kim petras", "chris brown", "rihanna", "elite force", "data",
 }
@@ -257,6 +257,61 @@ _LOFI_JAZZ_SAMPLING_KW_RE = re.compile(
     r"(?:元ネタ|サンプリング元|ジャジービーツ|ローファイ))",
     re.IGNORECASE,
 )
+_FAST_FURIOUS_PRIORITY_TRACKS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("g eazy", re.compile(r"\bgood\s+life\b", re.IGNORECASE)),
+    ("kehlani", re.compile(r"\bgood\s+life\b", re.IGNORECASE)),
+    ("teriyaki boyz", re.compile(r"\btokyo\s+drift\b", re.IGNORECASE)),
+    ("black eyed peas", re.compile(r"\bmamacita\b", re.IGNORECASE)),
+    ("ozuna", re.compile(r"\bmamacita\b", re.IGNORECASE)),
+    ("j rey soul", re.compile(r"\bmamacita\b", re.IGNORECASE)),
+    ("j balvin", re.compile(r"\bay\s+vamos\b", re.IGNORECASE)),
+    ("pitbull", re.compile(r"\b(?:oye|hey\s+ma)\b", re.IGNORECASE)),
+    ("grits", re.compile(r"\b(?:my\s+life\s+be\s+like|ooh\s+aah)\b", re.IGNORECASE)),
+)
+_FAST_FURIOUS_PRIORITY_ARTISTS: frozenset[str] = frozenset(
+    {"teriyaki boyz", "j balvin", "pitbull", "grits", "ozuna", "j rey soul"}
+)
+_FAST_FURIOUS_DRIVE_ARTISTS: frozenset[str] = frozenset(
+    {
+        "teriyaki boyz", "j balvin", "pitbull", "grits", "don omar", "daddy yankee",
+        "ozuna", "maluma", "bad bunny", "nicky jam", "sean paul", "ludacris",
+        "wiz khalifa", "j rey soul", "farruko", "anuel aa", "myke towers",
+        "rauw alejandro", "karol g", "becky g", "tego calderon", "wisin",
+        "yandel", "wisin yandel", "plan b", "el alfa", "arcangel", "feid",
+        "jhay cortez", "jhayco", "manuel turizo", "sech", "zion lennox",
+        "2 chainz", "tyga", "lil jon", "fat joe",
+    }
+)
+_FAST_FURIOUS_DRIVE_KW_RE = re.compile(
+    r"(?:\b(?:reggaeton|dembow|latin\s*(?:hip\s*hop|rap|trap|urban|drive)|"
+    r"fast\s*(?:&|and)\s*furious|tokyo\s*drift|street\s*drive|perreo|urbano\s*latino)\b|"
+    r"(?:ワイスピ|ワイルドスピード|レゲトン|高速ドライブ))",
+    re.IGNORECASE,
+)
+
+
+def is_fast_furious_priority_entry(artist: str, title: str = "") -> bool:
+    """Return True if (artist, title) matches one of the 6 priority Fast & Furious Drive tracks."""
+    candidate_norms: set[str] = set()
+    for token in _split_artist_tokens(artist):
+        candidate_norms.update(_artist_lookup_variants(token))
+    text_title = str(title or "")
+    for art_key, title_re in _FAST_FURIOUS_PRIORITY_TRACKS:
+        if art_key in candidate_norms and title_re.search(text_title):
+            return True
+    return False
+
+
+def fast_furious_priority_multiplier(artist: str, title: str = "") -> float:
+    """Return seed/calibration weight multiplier emphasizing the 6 core Fast & Furious Drive tracks."""
+    if is_fast_furious_priority_entry(artist, title):
+        return 2.5
+    candidate_norms: set[str] = set()
+    for token in _split_artist_tokens(artist):
+        candidate_norms.update(_artist_lookup_variants(token))
+    if candidate_norms & _FAST_FURIOUS_PRIORITY_ARTISTS:
+        return 1.35
+    return 1.0
 
 
 def compute_recency_frequency_weight(play_count: int, days_ago: float) -> float:
@@ -269,7 +324,7 @@ def compute_recency_frequency_weight(play_count: int, days_ago: float) -> float:
 def default_theory_stations(
     profile_path: Path | str = DEFAULT_THEORY_PROFILE_PATH,
 ) -> list[StationConfig]:
-    """Load the 10 thematic MIR + Collaborative Graph stations from config/music_theory_profile.yaml."""
+    """Load the 11 thematic MIR + Collaborative Graph stations from config/music_theory_profile.yaml."""
     profile = load_music_theory_profile(profile_path)
     raw_stations = profile.get("stations") or []
     stations = [StationConfig.from_dict(item) for item in raw_stations if isinstance(item, dict)]
@@ -279,7 +334,7 @@ def default_theory_stations(
 
 
 def default_fallback_stations() -> list[StationConfig]:
-    """Fallback stations prioritizing the 10 canonical stations."""
+    """Fallback stations prioritizing the 11 canonical stations."""
     profile_stations = load_music_theory_profile(DEFAULT_THEORY_PROFILE_PATH).get("stations") or []
     if profile_stations:
         return [StationConfig.from_dict(item) for item in profile_stations if isinstance(item, dict)]
@@ -344,6 +399,16 @@ def default_fallback_stations() -> list[StationConfig]:
             max_popularity_views=500_000_000,
             exploration_rate=1.0,
         ),
+        StationConfig(
+            station_id="fast_furious_drive",
+            name="ワイスピ・ドライブ",
+            vibe="夜の高速・レゲトン・ラテン＆ストリートドライブ",
+            region_policy="mixed",
+            seed_tags=["reggaeton", "latin hip hop", "dembow", "street drive hip hop"],
+            seed_artists=["G-Eazy & Kehlani", "Teriyaki Boyz", "J Balvin", "Pitbull", "Grits"],
+            max_popularity_views=500_000_000,
+            exploration_rate=1.0,
+        ),
     ]
 
 
@@ -389,11 +454,12 @@ def classify_entry_to_station(
     title: str,
     tags: list[str] | None = None,
 ) -> str:
-    """Route a YouTube/YTMusic watch entry into one of the 10 canonical thematic stations.
+    """Route a YouTube/YTMusic watch entry into one of the 11 canonical thematic stations.
 
-    Routes Lo-Fi/Jazzy Beats/Sampling sources cleanly to lofi_jazz_sampling (mixed),
-    enforces a strict Western/Japanese hard gate for western_only stations,
-    and separates 90s Boom Bap/Jazz Rap (old_school_hiphop) from modern US Bounce (us_hiphop_bouncy).
+    Routes Fast & Furious / Reggaeton / Latin Hip-Hop cleanly to fast_furious_drive (mixed),
+    Lo-Fi/Jazzy Beats/Sampling sources to lofi_jazz_sampling (mixed), enforces a strict
+    Western/Japanese hard gate for western_only stations, and separates 90s Boom Bap/Jazz Rap
+    (old_school_hiphop) from modern US Bounce (us_hiphop_bouncy).
     """
     from src.models import is_japanese_music_entity
 
@@ -402,9 +468,17 @@ def classify_entry_to_station(
         candidate_norms.update(_artist_lookup_variants(token))
     combined = " ".join([artist or "", title or "", *(tags or [])])
 
-    # Step 0: Mixed Lo-Fi / Jazzy Beats / Sampling-Source station (Nujabes, Uyama Hiroto, J Dilla, Elisa, etc.)
+    # Step 0a: Priority Fast & Furious Drive tracks (before JP gate so Teriyaki Boyz routes cleanly)
+    if is_fast_furious_priority_entry(artist, title):
+        return "fast_furious_drive"
+
+    # Step 0b: Mixed Lo-Fi / Jazzy Beats / Sampling-Source station (Nujabes, Uyama Hiroto, J Dilla, Elisa, etc.)
     if candidate_norms & _LOFI_JAZZ_SAMPLING_ARTISTS:
         return "lofi_jazz_sampling"
+
+    # Step 0c: Mixed Fast & Furious / Reggaeton / Latin Drive station
+    if candidate_norms & _FAST_FURIOUS_DRIVE_ARTISTS:
+        return "fast_furious_drive"
 
     # Step 1: Japanese hard gate FIRST (JP Hip-Hop -> japan_hiphop_street, other JP -> jpop_citypop_groove)
     jp_substrings = ("bad hop", "yzerr", "zorn", "awich", "creepy nuts", "舐達麻", "yellow bucks")
@@ -417,6 +491,8 @@ def classify_entry_to_station(
     if is_japanese_music_entity(artist, title):
         if _LOFI_JAZZ_SAMPLING_KW_RE.search(combined):
             return "lofi_jazz_sampling"
+        if _FAST_FURIOUS_DRIVE_KW_RE.search(combined):
+            return "fast_furious_drive"
         if _JP_HIPHOP_KW_RE.search(combined):
             return "japan_hiphop_street"
         return "jpop_citypop_groove"
@@ -437,9 +513,11 @@ def classify_entry_to_station(
     if candidate_norms & _PES_PASSION_ARTISTS:
         return "pes_passion_groove"
 
-    # Step 3: Keyword fallback (Lo-Fi/Sampling & Old School checked before generic US Hip-Hop)
+    # Step 3: Keyword fallback (Lo-Fi/Sampling, F&F/Reggaeton & Old School checked before generic EDM/US Hip-Hop)
     if _LOFI_JAZZ_SAMPLING_KW_RE.search(combined):
         return "lofi_jazz_sampling"
+    if _FAST_FURIOUS_DRIVE_KW_RE.search(combined):
+        return "fast_furious_drive"
     if _PARISIAN_CHIC_KW_RE.search(combined):
         return "parisian_chic_disco"
     if _UKG_BASS_KW_RE.search(combined):
@@ -753,6 +831,7 @@ def build_weighted_theory_stations(
     # Aggregate artist play counts, unique titles, most recent play age (days_ago), and top track per station
     artist_counts: dict[str, Counter[str]] = defaultdict(Counter)
     artist_min_days: dict[str, dict[str, float]] = defaultdict(dict)
+    artist_priority_boost: dict[str, dict[str, float]] = defaultdict(dict)
     artist_display_name: dict[str, str] = {}
     artist_top_track: dict[str, Counter[str]] = defaultdict(Counter)
     artist_liked_bonus: Counter[str] = Counter()
@@ -805,6 +884,11 @@ def build_weighted_theory_stations(
 
         # Liked tracks count as stronger play signal while preserving frequency x recency formula
         artist_counts[st_id][a_norm] += increment
+        if st_id == "fast_furious_drive":
+            boost = fast_furious_priority_multiplier(artist, title)
+            prev_boost = artist_priority_boost[st_id].get(a_norm, 1.0)
+            if boost > prev_boost:
+                artist_priority_boost[st_id][a_norm] = boost
         if rec.get("source") == "ytmusic_liked":
             artist_liked_bonus[a_norm] += 1
 
@@ -822,6 +906,8 @@ def build_weighted_theory_stations(
         for a_norm, play_count in counts.items():
             days_ago = artist_min_days[st.station_id].get(a_norm, 30.0)
             raw_w = compute_recency_frequency_weight(play_count, days_ago)
+            if st.station_id == "fast_furious_drive":
+                raw_w *= artist_priority_boost["fast_furious_drive"].get(a_norm, 1.0)
             top_title = artist_top_track[a_norm].most_common(1)[0][0] if artist_top_track[a_norm] else ""
             scored_entries.append(
                 {
@@ -996,7 +1082,7 @@ def build_stations_from_history(
 
 
 def _select_stations_for_count(all_stations: list[StationConfig], num_stations: int) -> list[StationConfig]:
-    """Return all 10 canonical stations when num_stations>=10, or a history-prioritized subset."""
+    """Return all 11 canonical stations when num_stations>=11, or a history-prioritized subset."""
     n = max(2, min(len(all_stations), int(num_stations)))
     if n >= len(all_stations):
         return list(all_stations)
@@ -1011,6 +1097,7 @@ def _select_stations_for_count(all_stations: list[StationConfig], num_stations: 
         "melodic_rap_alt",
         "japan_hiphop_street",
         "jpop_citypop_groove",
+        "fast_furious_drive",
     ]
     rank_map = {sid: idx for idx, sid in enumerate(priority_order)}
     ordered = sorted(
@@ -1024,13 +1111,13 @@ def generate_stations_yaml(
     output_path: Path | str = Path("config/stations.yaml"),
     browser_auth_path: Path | str = Path("config/browser.json"),
     takeout_path: Path | str = Path("data/watch-history.json"),
-    num_stations: int = 10,
+    num_stations: int = 11,
     offline: bool = False,
     profile_path: Path | str = DEFAULT_THEORY_PROFILE_PATH,
     reference_time: datetime | None = None,
     calibrate_db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Read available history sources, build weighted 10-station config, and optionally calibrate SQLite MIR profiles."""
+    """Read available history sources, build weighted 11-station config, and optionally calibrate SQLite MIR profiles."""
     records: list[dict[str, Any]] = []
     sources_used: list[str] = []
     warnings: list[str] = []
@@ -1137,7 +1224,7 @@ def generate_stations_yaml(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Auto-generate config/stations.yaml from YouTube / YouTube Music history (10-station Theory DNA)."
+        description="Auto-generate config/stations.yaml from YouTube / YouTube Music history (11-station Theory DNA)."
     )
     parser.add_argument(
         "--output",
@@ -1157,9 +1244,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--stations",
         type=int,
-        default=10,
-        choices=[2, 3, 4, 5, 6, 7, 8, 9, 10],
-        help="Number of stations to generate (2-10, default: 10)",
+        default=11,
+        choices=[2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+        help="Number of stations to generate (2-11, default: 11)",
     )
     parser.add_argument(
         "--offline",

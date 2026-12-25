@@ -114,12 +114,27 @@ _SIGNAL_PATTERNS: dict[str, tuple[re.Pattern[str], dict[str, float]]] = {
         re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]"),
         {"T1": 0.06, "T2": 0.04, "T3": 0.10, "T4": 0.08, "T5": 0.04},
     ),
+    "reggaeton_latin_drive": (
+        re.compile(
+            r"(?:\b(?:reggaeton|dembow|latin\s*(?:hip\s*hop|rap|trap|urban|drive)|"
+            r"fast\s*(?:&|and)\s*furious|tokyo\s*drift|street\s*drive|perreo|urbano\s*latino|"
+            r"pitbull|j\s*balvin|don\s*omar|daddy\s*yankee|ozuna|maluma|bad\s*bunny|nicky\s*jam|"
+            r"sean\s*paul|teriyaki\s*boyz|grits|mamacita|ay\s*vamos|bandoleros|danza\s*kuduro)\b|"
+            r"(?:ワイスピ|ワイルドスピード|レゲトン|高速ドライブ))",
+            re.IGNORECASE,
+        ),
+        {"T1": 0.10, "T2": 0.26, "T3": 0.14, "T4": 0.18, "T5": 0.24},
+    ),
 }
 
 _CROSS_GENRE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(?:remix|flip|bootleg|edit|mashup|version)\b", re.IGNORECASE),
     re.compile(r"\b(?:feat\.?|ft\.?|x\s+)\b", re.IGNORECASE),
-    re.compile(r"\b(?:indietronica|folktronica|emo\s*rap|melodic\s*rap|nu-?disco|funk\s*pop|uk\s*garage|jazz\s*rap)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:indietronica|folktronica|emo\s*rap|melodic\s*rap|nu-?disco|funk\s*pop|"
+        r"uk\s*garage|jazz\s*rap|reggaeton|dembow|latin\s*hip\s*hop)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\b(?:acoustic|guitar|live\s+(?:on|at)|colors|boiler\s*room)\b", re.IGNORECASE),
 )
 

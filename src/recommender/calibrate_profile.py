@@ -70,6 +70,15 @@ _STATION_OFFLINE_PRIORS: dict[str, list[float]] = {
     "lofi_jazz_sampling": [
         0.34, 0.58, 0.74, 0.60, 0.76, 0.84, 0.78, 0.82, 0.36, 0.18, 0.54, 0.78, 0.70, 0.78, 0.88, 0.74,
     ],
+    "fast_furious_drive": [
+        0.38, 0.86, 0.92, 0.86, 0.50, 0.56, 0.54, 0.48, 0.54, 0.30, 0.88, 0.68, 0.70, 0.84, 0.90, 0.66,
+    ],
+}
+
+_STATION_OFFLINE_AXIS_WEIGHTS: dict[str, list[float]] = {
+    "fast_furious_drive": [
+        1.0, 1.35, 1.45, 1.35, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.30, 1.0, 1.0, 1.0, 1.0, 1.0,
+    ],
 }
 
 
@@ -80,7 +89,12 @@ def default_station_profile_vectors(station_id: str) -> tuple[np.ndarray, np.nda
         centroid = np.full(MIR_DIM, 0.55, dtype=np.float64)
     else:
         centroid = np.array(prior, dtype=np.float64)
-    axis_weights = np.ones(MIR_DIM, dtype=np.float64)
+    raw_axis_w = _STATION_OFFLINE_AXIS_WEIGHTS.get(station_id)
+    if raw_axis_w is None:
+        axis_weights = np.ones(MIR_DIM, dtype=np.float64)
+    else:
+        arr = np.array(raw_axis_w, dtype=np.float64)
+        axis_weights = arr / max(1e-9, float(np.mean(arr)))
     return centroid, axis_weights
 
 
@@ -127,6 +141,7 @@ def _collect_youtube_station_top_tracks(
     from src.digger.history_importer import (
         classify_entry_to_station,
         compute_recency_frequency_weight,
+        fast_furious_priority_multiplier,
     )
     from src.models import normalize_artist
 
@@ -170,7 +185,12 @@ def _collect_youtube_station_top_tracks(
             (
                 str(item["artist"]),
                 str(item["title"]),
-                compute_recency_frequency_weight(int(item["count"]), float(item["min_days"])),
+                compute_recency_frequency_weight(int(item["count"]), float(item["min_days"]))
+                * (
+                    fast_furious_priority_multiplier(str(item["artist"]), str(item["title"]))
+                    if st_id == "fast_furious_drive"
+                    else 1.0
+                ),
             )
             for item in entries.values()
         ]
@@ -356,10 +376,17 @@ def calibrate_all_stations(
                 )
 
             # Source 2: Spotify curated favorites (35%)
-            sp_items = [
-                (*_parse_seed_pair(seed), 1.0)
-                for seed in st.spotify_anchor_seeds[:max_spotify_per_station]
-            ]
+            from src.digger.history_importer import fast_furious_priority_multiplier
+
+            sp_items = []
+            for seed in st.spotify_anchor_seeds[:max_spotify_per_station]:
+                sp_art, sp_title = _parse_seed_pair(seed)
+                sp_w = (
+                    fast_furious_priority_multiplier(sp_art, sp_title)
+                    if st.station_id == "fast_furious_drive"
+                    else 1.0
+                )
+                sp_items.append((sp_art, sp_title, sp_w))
             if sp_items:
                 _extract_group(
                     sp_items, WEIGHT_SPOTIFY, "spotify", counts, source_vecs, source_weights, station_artist_cap

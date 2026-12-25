@@ -1,5 +1,5 @@
 meta:
-  generated_at: '2026-11-29T14:40:05.026263+00:00'
+  generated_at: '2026-12-25T13:04:53.597148+00:00'
   sources_used:
   - default_seed_fallback
   records_imported: 0
@@ -301,7 +301,6 @@ stations:
   - Snakehips - All My Friends
   - Black Eyed Peas - I Gotta Feeling
   - DJ Snake - Taki Taki
-  - Daddy Yankee - Con Calma
   - Flo Rida - Club Can't Handle Me
   - Dua Lipa - New Rules
   pes_anchors:
@@ -566,3 +565,62 @@ stations:
   - Mac Ayres - Easy
   - PinkPantheress - Mosquito
   - DJ Okawari - Luv Letter
+- station_id: fast_furious_drive
+  name: ワイスピ・ドライブ
+  seed_tags:
+  - reggaeton
+  - latin hip hop
+  - dembow
+  - street drive hip hop
+  - fast and furious
+  - latin urban
+  seed_artists:
+  - G-Eazy & Kehlani
+  - Teriyaki Boyz
+  - Black Eyed Peas, Ozuna & J. Rey Soul
+  - J Balvin
+  - Pitbull
+  - Grits
+  - Don Omar
+  - Daddy Yankee
+  - Ozuna
+  - Maluma
+  - Bad Bunny
+  - Wiz Khalifa
+  - Ludacris
+  - Nicky Jam
+  - Sean Paul
+  max_popularity_views: 500000000
+  exploration_rate: 1.0
+  vibe: 夜の高速・レゲトン・ラテン＆ストリートドライブ
+  region_policy: mixed
+  target_theory_vector:
+    T1: 0.72
+    T2: 0.97
+    T3: 0.8
+    T4: 0.86
+    T5: 0.96
+  bpm_zones:
+  - 90-118
+  theory_archetypes:
+  - reggaeton_dembow_drive
+  - bouncy_808_tresillo
+  - tresillo_drop
+  spotify_anchor_seeds:
+  - G-Eazy & Kehlani - Good Life
+  - Teriyaki Boyz - Tokyo Drift
+  - Black Eyed Peas, Ozuna & J. Rey Soul - Mamacita
+  - J Balvin - Ay Vamos
+  - Pitbull - Oye
+  - Grits - My Life Be Like (Ooh Aah)
+  - Pitbull & J Balvin - Hey Ma
+  - Don Omar - Bandoleros
+  - Don Omar - Danza Kuduro
+  - Daddy Yankee - Con Calma
+  - Ozuna - Baila Baila Baila
+  - Maluma - Felices los 4
+  - Bad Bunny - Dakiti
+  - Wiz Khalifa & 2 Chainz - We Own It
+  - Ludacris - Act a Fool
+  - Nicky Jam - El Perdon
+  - Sean Paul - Temperature

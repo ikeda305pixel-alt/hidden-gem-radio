@@ -312,7 +312,7 @@ class StationConfig:
     max_popularity_views: int = 500_000_000
     exploration_rate: float = 1.0
     vibe: str = ""
-    region_policy: str = "any"  # "western_only" | "japanese_only" | "any"
+    region_policy: str = "any"  # "western_only" | "japanese_only" | "mixed" | "any"
     target_theory_vector: dict[str, float] = field(default_factory=dict)
     bpm_zones: list[str] = field(default_factory=list)
     theory_archetypes: list[str] = field(default_factory=list)

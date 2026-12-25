@@ -43,12 +43,13 @@ WEB_INDEX_PATH = PROJECT_ROOT / "web" / "index.html"
 # ---------------------------------------------------------------------------
 def test_8_stations_split_edm_and_ukg_cleanly(tmp_path: Path) -> None:
     stations = default_theory_stations()
-    assert len(stations) == 10
+    assert len(stations) == 11
     by_id = {s.station_id: s for s in stations}
     assert "edm_dance_party" in by_id
     assert "ukg_bass_bounce" in by_id
     assert "old_school_hiphop" in by_id
     assert "lofi_jazz_sampling" in by_id
+    assert "fast_furious_drive" in by_id
 
     edm = by_id["edm_dance_party"]
     ukg = by_id["ukg_bass_bounce"]
@@ -79,14 +80,15 @@ def test_8_stations_split_edm_and_ukg_cleanly(tmp_path: Path) -> None:
     assert classify_entry_to_station("Calvin Harris", "Feel So Close") == "edm_dance_party"
     assert classify_entry_to_station("Tiesto", "Red Lights") == "edm_dance_party"
 
-    # Default generate_stations_yaml produces 10 stations
+    # Default generate_stations_yaml produces 11 stations
     out_yaml = tmp_path / "stations.yaml"
     summary = generate_stations_yaml(output_path=out_yaml, offline=True)
-    assert summary["station_count"] == 10
+    assert summary["station_count"] == 11
     assert "ukg_bass_bounce" in summary["station_ids"]
     assert "edm_dance_party" in summary["station_ids"]
     assert "old_school_hiphop" in summary["station_ids"]
     assert "lofi_jazz_sampling" in summary["station_ids"]
+    assert "fast_furious_drive" in summary["station_ids"]
 
 
 # ---------------------------------------------------------------------------
@@ -1601,6 +1603,250 @@ def test_p1_allow_instrumental_syncs_strengthened_slop_filter_and_propagates_to_
         assert alt_calls[0]["allow_instrumental"] is True
     finally:
         yt_adapter.close()
+
+
+# ---------------------------------------------------------------------------
+# 11. 11-Station Expansion: fast_furious_drive
+# ---------------------------------------------------------------------------
+def test_11_stations_fast_furious_drive_routing_and_priority_weighting(tmp_path: Path) -> None:
+    from src.digger.history_importer import (
+        fast_furious_priority_multiplier,
+        is_fast_furious_priority_entry,
+    )
+    from src.models import load_stations_yaml
+
+    # 1. All 6 priority tracks + Hey Ma route cleanly to fast_furious_drive
+    priority_cases = [
+        ("G-Eazy & Kehlani", "Good Life"),
+        ("Teriyaki Boyz", "Tokyo Drift"),
+        ("Black Eyed Peas, Ozuna & J. Rey Soul", "Mamacita"),
+        ("J Balvin", "Ay Vamos"),
+        ("Pitbull", "Oye"),
+        ("Pitbull & J Balvin", "Hey Ma"),
+        ("Grits", "My Life Be Like (Ooh Aah)"),
+    ]
+    for art, ttl in priority_cases:
+        assert is_fast_furious_priority_entry(art, ttl) is True, f"Expected priority: {art} - {ttl}"
+        assert fast_furious_priority_multiplier(art, ttl) == 2.5
+        assert classify_entry_to_station(art, ttl) == "fast_furious_drive"
+
+    # 2. Complementary F&F / reggaeton / Latin hip-hop artists route to fast_furious_drive
+    for art, ttl in (
+        ("Don Omar", "Bandoleros"),
+        ("Don Omar", "Danza Kuduro"),
+        ("Daddy Yankee", "Con Calma"),
+        ("Ozuna", "Baila Baila Baila"),
+        ("Maluma", "Felices los 4"),
+        ("Bad Bunny", "Dakiti"),
+        ("Wiz Khalifa & 2 Chainz", "We Own It"),
+        ("Ludacris", "Act a Fool"),
+        ("Nicky Jam", "El Perdon"),
+        ("Sean Paul", "Temperature"),
+        ("Unknown Artist", "ワイスピ 夜の高速ドライブ レゲトン"),
+    ):
+        assert classify_entry_to_station(art, ttl) == "fast_furious_drive", f"Misrouted: {art} - {ttl}"
+
+    # 3. Existing stations remain cleanly separated
+    assert classify_entry_to_station("Black Eyed Peas", "I Gotta Feeling") == "edm_dance_party"
+    assert classify_entry_to_station("bbno$", "edamame") == "us_hiphop_bouncy"
+    assert classify_entry_to_station("Avicii", "Levels") == "edm_dance_party"
+
+    # 4. Equal play count/recency in Takeout history: priority 6 tracks get higher weighted_seeds weight
+    takeout_file = tmp_path / "watch-history.json"
+    ts = "2026-12-20T10:00:00Z"
+    takeout_file.write_text(
+        json.dumps(
+            [
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Bandoleros",
+                    "titleUrl": "https://music.youtube.com/watch?v=DON_OMAR_1",
+                    "subtitles": [{"name": "Don Omar - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Good Life",
+                    "titleUrl": "https://music.youtube.com/watch?v=GEAZY_1",
+                    "subtitles": [{"name": "G-Eazy & Kehlani - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Tokyo Drift",
+                    "titleUrl": "https://music.youtube.com/watch?v=TERIYAKI_1",
+                    "subtitles": [{"name": "Teriyaki Boyz - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Mamacita",
+                    "titleUrl": "https://music.youtube.com/watch?v=BEP_MAMACITA_1",
+                    "subtitles": [{"name": "Black Eyed Peas, Ozuna & J. Rey Soul - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Ay Vamos",
+                    "titleUrl": "https://music.youtube.com/watch?v=JBALVIN_1",
+                    "subtitles": [{"name": "J Balvin - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Oye",
+                    "titleUrl": "https://music.youtube.com/watch?v=PITBULL_1",
+                    "subtitles": [{"name": "Pitbull - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched My Life Be Like (Ooh Aah)",
+                    "titleUrl": "https://music.youtube.com/watch?v=GRITS_1",
+                    "subtitles": [{"name": "Grits - Topic"}],
+                    "time": ts,
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out_yaml = tmp_path / "stations_11.yaml"
+    summary = generate_stations_yaml(
+        output_path=out_yaml,
+        takeout_path=takeout_file,
+        num_stations=11,
+        offline=True,
+    )
+    assert summary["station_count"] == 11
+    assert "fast_furious_drive" in summary["station_ids"]
+    loaded = {s.station_id: s for s in load_stations_yaml(out_yaml)}
+    ff_ws = {item["artist"]: item["weight"] for item in loaded["fast_furious_drive"].weighted_seeds}
+    assert "Don Omar" in ff_ws
+    for prio_art in (
+        "G-Eazy & Kehlani",
+        "Teriyaki Boyz",
+        "Black Eyed Peas, Ozuna & J. Rey Soul",
+        "J Balvin",
+        "Pitbull",
+        "Grits",
+    ):
+        assert prio_art in ff_ws
+        assert ff_ws[prio_art] > ff_ws["Don Omar"]
+        assert ff_ws[prio_art] == 1.0
+
+
+def test_fast_furious_drive_dna_mir_calibration_and_stoppers(tmp_path: Path) -> None:
+    import numpy as np
+
+    from src.recommender.audio_mir import AudioMIRExtractor
+    from src.recommender.calibrate_profile import (
+        calibrate_all_stations,
+        default_station_profile_vectors,
+    )
+
+    by_id = {s.station_id: s for s in default_theory_stations()}
+    ff = by_id["fast_furious_drive"]
+    us = by_id["us_hiphop_bouncy"]
+    edm = by_id["edm_dance_party"]
+
+    # 1. Theory DNA vector emphasizes T2 (tresillo/dembow bounce) and T5 (pulse & hook)
+    assert ff.name == "ワイスピ・ドライブ"
+    assert ff.region_policy == "mixed"
+    assert ff.bpm_zones == ["90-118"]
+    assert ff.target_theory_vector["T2"] == 0.97
+    assert ff.target_theory_vector["T5"] == 0.96
+    assert ff.target_theory_vector["T4"] == 0.86
+    assert ff.target_theory_vector["T2"] > us.target_theory_vector["T2"]
+    assert ff.target_theory_vector["T2"] > edm.target_theory_vector["T2"]
+    assert ff.target_theory_vector["T5"] > us.target_theory_vector["T5"]
+
+    # 2. 16-dim MIR offline prior & axis weights highlight rhythm/syncopation/sub-bass/punch
+    c_ff, w_ff = default_station_profile_vectors("fast_furious_drive")
+    c_us, _ = default_station_profile_vectors("us_hiphop_bouncy")
+    assert not np.allclose(c_ff, c_us)
+    assert c_ff[1] >= 0.85  # a2_beat_clarity
+    assert c_ff[2] >= 0.90  # a3_syncopation_index
+    assert c_ff[3] >= 0.85  # a4_sub_bass_drive
+    assert c_ff[10] >= 0.85  # c3_loudness_dynamic_punch
+    assert w_ff[2] > w_ff[0]  # syncopation emphasized over raw BPM
+    assert abs(float(np.mean(w_ff)) - 1.0) < 1e-6
+
+    # 3. Calibration gives priority 6 tracks higher weight than non-priority anchors
+    db = RadioDatabase(tmp_path / "radio.db")
+
+    class StubFFMIR(AudioMIRExtractor):
+        def extract_16d_vector(self, track, **kwargs):
+            low = f"{track.artist} {track.title}".lower()
+            is_prio = any(
+                k in low for k in ("good life", "tokyo drift", "mamacita", "ay vamos", "oye", "my life be like")
+            )
+            vec = np.full(16, 0.9 if is_prio else 0.2, dtype=np.float64)
+            return vec, 100.0, "mir_pcm"
+
+    calibrate_all_stations(
+        db,
+        stations=[ff],
+        takeout_records=[],
+        mir_extractor=StubFFMIR(db=db),
+        allow_network=False,
+    )
+    prof = db.get_station_profile("fast_furious_drive")
+    assert prof is not None
+    # With 6 priority tracks weighted 2.5x each (15.0) vs 11 others (<=1.35x), centroid > 0.55
+    assert float(prof["centroid"][0]) > 0.55
+
+    # 4. Combined-credit splitting, 2-pass seed diversification, and strict cover filter
+    assert split_artist_credits("Black Eyed Peas, Ozuna & J. Rey Soul") == [
+        "black eyed peas",
+        "ozuna",
+        "j rey soul",
+    ]
+    assert split_artist_credits("G-Eazy & Kehlani") == ["g eazy", "kehlani"]
+    digger = CandidatePoolDigger(db=db, yt_adapter=YouTubeMusicAdapter())
+    plan = digger._build_station_seed_plan(ff, max_seeds=6)
+    primary_artists = [split_artist_credits(row[0])[0] for row in plan]
+    assert len(set(primary_artists)) == 6
+    assert "teriyaki boyz" in primary_artists
+
+    karaoke_item = {
+        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+        "title": "Tokyo Drift (Karaoke)",
+        "artists": [{"name": "Teriyaki Boyz", "id": "UC_TB"}],
+        "album": {"name": "Fast & Furious"},
+    }
+    cover_item = {
+        "videoType": "MUSIC_VIDEO_TYPE_ATV",
+        "title": "Good Life (歌ってみた)",
+        "artists": [{"name": "Unknown Cover", "id": "UC_COV"}],
+        "album": {"name": "Cover"},
+    }
+    assert is_slop_or_unofficial(karaoke_item) is True
+    assert is_slop_or_unofficial(cover_item) is True
+
+    # 5. Config YAML and FastAPI /stations & /api/stations return all 11 stations
+    from fastapi.testclient import TestClient
+
+    from src.models import load_stations_yaml
+    from src.radio_server import create_app
+
+    yaml_stations = load_stations_yaml(PROJECT_ROOT / "config" / "stations.yaml")
+    assert len(yaml_stations) == 11
+    assert any(s.station_id == "fast_furious_drive" for s in yaml_stations)
+
+    app = create_app(
+        db_path=tmp_path / "api.db",
+        stations_path=PROJECT_ROOT / "config" / "stations.yaml",
+        model_dir=tmp_path / "models",
+        auto_dig=False,
+    )
+    client = TestClient(app)
+    for ep in ("/stations", "/api/stations"):
+        resp = client.get(ep)
+        assert resp.status_code == 200
+        ids = [s["station_id"] for s in resp.json()["stations"]]
+        assert len(ids) == 11
+        assert "fast_furious_drive" in ids
+
 
 
 

@@ -59,7 +59,7 @@ class FeedbackRequest(BaseModel):
 class ImportHistoryRequest(BaseModel):
     browser_auth_path: str = "config/browser.json"
     takeout_path: str = "data/watch-history.json"
-    num_stations: int = Field(default=7, ge=2, le=7)
+    num_stations: int = Field(default=11, ge=2, le=11)
     offline: bool = False
 
 
@@ -277,7 +277,7 @@ class RadioRuntime:
                 output_path=self.stations_path,
                 browser_auth_path=self.browser_auth_path,
                 takeout_path=PROJECT_ROOT / "data/watch-history.json",
-                num_stations=10,
+                num_stations=11,
                 offline=True,
             )
         station_list = load_stations_yaml(self.stations_path)
@@ -760,6 +760,7 @@ def create_app(
         )
 
     @app.get("/stations")
+    @app.get("/api/stations")
     def list_stations() -> dict[str, Any]:
         payload = []
         low_stations: list[StationConfig] = []

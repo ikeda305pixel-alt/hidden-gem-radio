@@ -91,6 +91,9 @@ archetypes:
   jazzy_lofi_maj7_loop:
     label_ja: ジャジーLo-Fi×maj7哀愁循環
     weights: {T1: 0.96, T2: 0.84, T3: 0.91, T4: 0.68, T5: 0.72}
+  reggaeton_dembow_drive:
+    label_ja: レゲトン・デンボウ高速ドライブ
+    weights: {T1: 0.72, T2: 0.97, T3: 0.80, T4: 0.86, T5: 0.96}
 
 stations:
   - station_id: pes_passion_groove
@@ -399,7 +402,6 @@ stations:
       - "Snakehips - All My Friends"
       - "Black Eyed Peas - I Gotta Feeling"
       - "DJ Snake - Taki Taki"
-      - "Daddy Yankee - Con Calma"
       - "Flo Rida - Club Can't Handle Me"
       - "Dua Lipa - New Rules"
     pes_anchors:
@@ -683,6 +685,69 @@ stations:
       - "Mac Ayres - Easy"
       - "PinkPantheress - Mosquito"
       - "DJ Okawari - Luv Letter"
+    pes_anchors: []
+    emily_anchors: []
+    discovery_queries: []
+    max_popularity_views: 500000000
+    exploration_rate: 1.0
+
+  - station_id: fast_furious_drive
+    name: ワイスピ・ドライブ
+    vibe: 夜の高速・レゲトン・ラテン＆ストリートドライブ
+    region_policy: mixed
+    target_theory_vector:
+      T1: 0.72
+      T2: 0.97
+      T3: 0.80
+      T4: 0.86
+      T5: 0.96
+    bpm_zones:
+      - "90-118"
+    theory_archetypes:
+      - reggaeton_dembow_drive
+      - bouncy_808_tresillo
+      - tresillo_drop
+    seed_tags:
+      - reggaeton
+      - latin hip hop
+      - dembow
+      - street drive hip hop
+      - fast and furious
+      - latin urban
+    seed_artists:
+      - "G-Eazy & Kehlani"
+      - Teriyaki Boyz
+      - "Black Eyed Peas, Ozuna & J. Rey Soul"
+      - J Balvin
+      - Pitbull
+      - Grits
+      - Don Omar
+      - Daddy Yankee
+      - Ozuna
+      - Maluma
+      - Bad Bunny
+      - Wiz Khalifa
+      - Ludacris
+      - Nicky Jam
+      - Sean Paul
+    spotify_anchor_seeds:
+      - "G-Eazy & Kehlani - Good Life"
+      - "Teriyaki Boyz - Tokyo Drift"
+      - "Black Eyed Peas, Ozuna & J. Rey Soul - Mamacita"
+      - "J Balvin - Ay Vamos"
+      - "Pitbull - Oye"
+      - "Grits - My Life Be Like (Ooh Aah)"
+      - "Pitbull & J Balvin - Hey Ma"
+      - "Don Omar - Bandoleros"
+      - "Don Omar - Danza Kuduro"
+      - "Daddy Yankee - Con Calma"
+      - "Ozuna - Baila Baila Baila"
+      - "Maluma - Felices los 4"
+      - "Bad Bunny - Dakiti"
+      - "Wiz Khalifa & 2 Chainz - We Own It"
+      - "Ludacris - Act a Fool"
+      - "Nicky Jam - El Perdon"
+      - "Sean Paul - Temperature"
     pes_anchors: []
     emily_anchors: []
     discovery_queries: []
