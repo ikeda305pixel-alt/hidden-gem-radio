@@ -213,8 +213,21 @@ class RadioRuntime:
             self.audio_cache,
             plan_provider=self.build_offline_prefetch_plan,
             candidates_provider=self._get_station_prefetch_candidates,
+            active_station_provider=self.get_active_station_id,
             enabled=(bool(auto_dig) if auto_prefetch is None else bool(auto_prefetch)),
         )
+
+    def get_active_station_id(self) -> str | None:
+        """Return currently selected or playing station ID if known and valid."""
+        if self._active_station_id and self._active_station_id in self.stations:
+            return self._active_station_id
+        with suppress(Exception):
+            lp_state = self.mpv_player.get_state()
+            if lp_state.get("active") and not lp_state.get("stopped"):
+                mpv_sid = lp_state.get("station_id")
+                if mpv_sid and mpv_sid in self.stations:
+                    return str(mpv_sid)
+        return None
 
     def _touch_station_access(self, station_id: str) -> bool:
         """Track recently accessed station order; returns True if active station changed."""
@@ -222,6 +235,8 @@ class RadioRuntime:
             return False
         changed = self._active_station_id != station_id
         self._active_station_id = station_id
+        if hasattr(self, "prefetch_worker"):
+            self.prefetch_worker.set_active_station(station_id)
         with self._recent_station_lock:
             if station_id in self._recent_stations:
                 self._recent_stations.remove(station_id)
@@ -230,9 +245,10 @@ class RadioRuntime:
         return changed
 
     def _on_track_consumed(self, station_id: str, event_type: str) -> None:
-        del station_id
+        if station_id in self.stations:
+            self._touch_station_access(station_id)
         if self.prefetch_worker.enabled:
-            self.prefetch_worker.trigger(reason=event_type.lower())
+            self.prefetch_worker.trigger(reason=event_type.lower(), station_id=station_id if station_id in self.stations else None)
 
     def get_top_recent_stations(self, exclude_station_id: str | None = None, limit: int = 3) -> list[str]:
         """Return up to `limit` most-played/recently-used stations excluding exclude_station_id."""
@@ -258,7 +274,8 @@ class RadioRuntime:
         all_ids = list(self.stations.keys())
         if not all_ids:
             return []
-        active_id = self._active_station_id if self._active_station_id in self.stations else all_ids[0]
+        candidate_active = self.prefetch_worker.get_active_station_id() or self.get_active_station_id()
+        active_id = candidate_active if candidate_active in self.stations else all_ids[0]
         top_ids = self.get_top_recent_stations(exclude_station_id=active_id, limit=3)
         return self.audio_cache.compute_allocation_plan(
             active_id,
@@ -283,10 +300,12 @@ class RadioRuntime:
     def get_offline_cache_status(self) -> dict[str, Any]:
         unheard_map = self.db.get_station_unheard_video_ids()
         station_video_map = {sid: unheard_map.get(sid, set()) for sid in self.stations}
-        return self.audio_cache.get_status(
+        status = self.audio_cache.get_status(
             station_video_map=station_video_map,
             prefetching=self.prefetch_worker.is_prefetching,
         )
+        status["active_station_id"] = self.prefetch_worker.get_active_station_id() or self.get_active_station_id()
+        return status
 
     def _mpv_cached_fallback_tracks(
         self,
@@ -604,7 +623,9 @@ class RadioRuntime:
     ) -> list[dict[str, Any]]:
         station = self.get_station(station_id)
         if update_active_station:
-            self._touch_station_access(station.station_id)
+            changed = self._touch_station_access(station.station_id)
+            if changed and self.prefetch_worker.enabled:
+                self.prefetch_worker.trigger(reason="station_switch", station_id=station.station_id)
         min_unheard_threshold = max(count, LOW_POOL_BG_DIG_THRESHOLD)
         effective_exclude_ids = set(exclude_ids or set()) | self.known_video_ids
         required_bg_unheard = min_unheard_threshold + len(exclude_ids or ())
@@ -790,9 +811,11 @@ def create_app(
 
     @app.post("/api/offline-cache/prefetch")
     def api_offline_cache_prefetch(req: OfflinePrefetchRequest | None = None) -> dict[str, Any]:
+        target_sid: str | None = None
         if req and req.station_id and req.station_id in runtime.stations:
-            runtime._touch_station_access(req.station_id)
-        runtime.prefetch_worker.trigger(reason="manual", force_start=True)
+            target_sid = req.station_id
+            runtime._touch_station_access(target_sid)
+        runtime.prefetch_worker.trigger(reason="manual", force_start=True, station_id=target_sid)
         status = runtime.get_offline_cache_status()
         status["triggered"] = True
         return status
@@ -810,9 +833,9 @@ def create_app(
         sid = body.station_id or runtime._active_station_id or (next(iter(runtime.stations.keys())) if runtime.stations else None)
         if not sid or sid not in runtime.stations:
             raise HTTPException(status_code=404, detail="Station not found")
-        station_changed = runtime._touch_station_access(sid)
-        if station_changed and runtime.prefetch_worker.enabled:
-            runtime.prefetch_worker.trigger(reason="station_switch")
+        runtime._touch_station_access(sid)
+        if runtime.prefetch_worker.enabled:
+            runtime.prefetch_worker.trigger(reason="play", station_id=sid)
         return runtime.mpv_player.play(sid, track=body.track)
 
     @app.post("/api/local-player/toggle")
@@ -823,6 +846,8 @@ def create_app(
         sid = body.station_id or runtime._active_station_id or (next(iter(runtime.stations.keys())) if runtime.stations else None)
         if sid and sid in runtime.stations:
             runtime._touch_station_access(sid)
+            if runtime.prefetch_worker.enabled:
+                runtime.prefetch_worker.trigger(reason="toggle", station_id=sid)
         return runtime.mpv_player.toggle_pause(station_id=sid)
 
     @app.post("/api/local-player/stop")
@@ -834,7 +859,11 @@ def create_app(
         if not runtime.mpv_player.is_available():
             raise HTTPException(status_code=503, detail="mpv is not available on this host")
         body = req or LocalPlayerNextRequest()
-        sid = body.station_id or runtime._active_station_id
+        sid = body.station_id or runtime._active_station_id or runtime.mpv_player.get_state().get("station_id")
+        if sid and sid in runtime.stations:
+            runtime._touch_station_access(sid)
+            if runtime.prefetch_worker.enabled:
+                runtime.prefetch_worker.trigger(reason="next", station_id=sid)
         return runtime.mpv_player.next_track(event_type=body.event_type, station_id=sid)
 
     @app.post("/api/local-player/seek")

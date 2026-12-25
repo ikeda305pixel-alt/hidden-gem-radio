@@ -409,6 +409,7 @@ class OfflinePrefetchWorker:
         *,
         plan_provider: Callable[[], list[tuple[str, int]]],
         candidates_provider: Callable[[str, int], list[str]],
+        active_station_provider: Callable[[], str | None] | None = None,
         poll_interval_sec: float = DEFAULT_POLL_INTERVAL_SEC,
         backoff_base_sec: float = 15.0,
         backoff_max_sec: float = 180.0,
@@ -417,6 +418,7 @@ class OfflinePrefetchWorker:
         self.cache = cache
         self._plan_provider = plan_provider
         self._candidates_provider = candidates_provider
+        self._active_station_provider = active_station_provider
         self.poll_interval_sec = max(1.0, float(poll_interval_sec))
         self.backoff_base_sec = max(1.0, float(backoff_base_sec))
         self.backoff_max_sec = max(self.backoff_base_sec, float(backoff_max_sec))
@@ -427,12 +429,35 @@ class OfflinePrefetchWorker:
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._prefetching = False
+        self._active_station_id: str | None = None
         self._consecutive_failures = 0
 
     @property
     def is_prefetching(self) -> bool:
         with self._lock:
             return self._prefetching
+
+    def set_active_station(self, station_id: str | None, *, trigger: bool = False) -> None:
+        """Immediately update the highest-priority station for the next track download."""
+        clean_sid = str(station_id).strip() if station_id else None
+        with self._lock:
+            self._active_station_id = clean_sid
+        if trigger:
+            self.trigger(reason="active_station_change")
+
+    def get_active_station_id(self) -> str | None:
+        """Return currently prioritized active station ID (explicit override or provider)."""
+        with self._lock:
+            explicit = self._active_station_id
+        if explicit:
+            return explicit
+        if self._active_station_provider is not None:
+            try:
+                provided = self._active_station_provider()
+                return str(provided).strip() if provided else None
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("active_station_provider failed: %s", exc)
+        return None
 
     def start(self) -> None:
         if not self.enabled:
@@ -456,9 +481,19 @@ class OfflinePrefetchWorker:
         if th is not None and th.is_alive():
             th.join(timeout=2.0)
 
-    def trigger(self, reason: str = "event", *, force_start: bool = False) -> None:
-        """Wake the background worker immediately (starting it on demand if force_start=True)."""
+    def trigger(
+        self,
+        reason: str = "event",
+        *,
+        force_start: bool = False,
+        station_id: str | None = None,
+    ) -> None:
+        """Wake the background worker immediately (optionally promoting station_id to top priority)."""
         del reason
+        if station_id is not None:
+            clean_sid = str(station_id).strip() or None
+            with self._lock:
+                self._active_station_id = clean_sid
         if not self.enabled and not force_start:
             return
         with self._lock:
@@ -493,8 +528,56 @@ class OfflinePrefetchWorker:
             wait_sec = self._compute_wait_seconds()
             self._wake_event.wait(timeout=wait_sec)
 
+    def _pick_next_download_target(self, failed_vids: set[str]) -> tuple[str, str] | None:
+        """Re-evaluate active_station_id and return the single highest-priority (station_id, video_id)."""
+        raw_plan = list(self._plan_provider() or [])
+        active_sid = self.get_active_station_id()
+
+        plan: list[tuple[str, int]] = []
+        seen_sids: set[str] = set()
+        if active_sid:
+            active_target = next(
+                (max(1, int(tgt)) for sid, tgt in raw_plan if sid == active_sid),
+                DEFAULT_ACTIVE_STATION_TARGET,
+            )
+            plan.append((active_sid, active_target))
+            seen_sids.add(active_sid)
+        for sid, tgt in raw_plan:
+            if not sid or sid in seen_sids:
+                continue
+            plan.append((sid, max(1, int(tgt))))
+            seen_sids.add(sid)
+
+        for station_id, target_count in plan:
+            if self._stop_event.is_set():
+                return None
+            target = max(1, int(target_count))
+            try:
+                candidates = self._candidates_provider(station_id, max(target + 5, target * 2)) or []
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Prefetch candidate lookup failed for %s: %s", station_id, exc)
+                continue
+
+            seen_vids: set[str] = set()
+            ordered_vids: list[str] = []
+            for raw_vid in candidates:
+                vid = sanitize_video_id(raw_vid)
+                if vid and vid not in seen_vids:
+                    seen_vids.add(vid)
+                    ordered_vids.append(vid)
+
+            cached_count = sum(1 for vid in ordered_vids if self.cache.has_cached(vid))
+            if cached_count >= target:
+                continue
+
+            for vid in ordered_vids:
+                if vid in failed_vids or self.cache.has_cached(vid):
+                    continue
+                return station_id, vid
+        return None
+
     def run_once(self) -> int:
-        """Run one serial Plan A replenishment pass. Returns number of tracks downloaded."""
+        """Run one dynamic Plan A replenishment pass, re-checking active_station_id after EVERY track."""
         with self._lock:
             if self._prefetching:
                 return 0
@@ -502,47 +585,28 @@ class OfflinePrefetchWorker:
 
         downloaded = 0
         sweep_failures = 0
+        failed_vids: set[str] = set()
+        max_steps = 64
         try:
-            plan = self._plan_provider() or []
-            for station_id, target_count in plan:
+            for _ in range(max_steps):
                 if self._stop_event.is_set():
                     break
-                target = max(1, int(target_count))
-                try:
-                    candidates = self._candidates_provider(station_id, max(target + 5, target * 2)) or []
-                except Exception as exc:  # noqa: BLE001
-                    logger.debug("Prefetch candidate lookup failed for %s: %s", station_id, exc)
-                    continue
-
-                seen_vids: set[str] = set()
-                ordered_vids: list[str] = []
-                for raw_vid in candidates:
-                    vid = sanitize_video_id(raw_vid)
-                    if vid and vid not in seen_vids:
-                        seen_vids.add(vid)
-                        ordered_vids.append(vid)
-
-                cached_count = sum(1 for vid in ordered_vids if self.cache.has_cached(vid))
-                if cached_count >= target:
-                    continue
-
-                for vid in ordered_vids:
-                    if self._stop_event.is_set() or cached_count >= target:
-                        break
-                    if self.cache.has_cached(vid):
-                        continue
-                    saved = self.cache.download_track(vid, station_id=station_id)
-                    if saved is not None:
-                        downloaded += 1
-                        cached_count += 1
-                        sweep_failures = 0
-                        self._consecutive_failures = 0
-                    else:
-                        sweep_failures += 1
-                        self._consecutive_failures += 1
-                        # Weak/offline protection: abort sweep quietly and back off
-                        if sweep_failures >= 2:
-                            return downloaded
+                picked = self._pick_next_download_target(failed_vids)
+                if picked is None:
+                    break
+                station_id, vid = picked
+                saved = self.cache.download_track(vid, station_id=station_id)
+                if saved is not None:
+                    downloaded += 1
+                    sweep_failures = 0
+                    self._consecutive_failures = 0
+                else:
+                    failed_vids.add(vid)
+                    sweep_failures += 1
+                    self._consecutive_failures += 1
+                    # Weak/offline protection: abort sweep quietly and back off
+                    if sweep_failures >= 2:
+                        return downloaded
         finally:
             with self._lock:
                 self._prefetching = False

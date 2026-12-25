@@ -1275,12 +1275,16 @@
         el.btnOfflinePrefetch.textContent = "⏳ 補充中...";
       }
       try {
+        const currentStationId =
+          state.activeStationId ||
+          (state.localPlayerState && state.localPlayerState.station_id) ||
+          null;
         const res = await fetchJson(
           "/api/offline-cache/prefetch",
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ station_id: state.activeStationId || null }),
+            body: JSON.stringify({ station_id: currentStationId }),
           },
           6000
         );

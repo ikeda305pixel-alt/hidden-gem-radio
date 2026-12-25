@@ -677,3 +677,166 @@ function makeEl(id) {
     proc = subprocess.run(["node", "-e", node_script], env=env, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"Node test failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
     assert "OK" in proc.stdout
+
+
+# ---------------------------------------------------------------------------
+# 6. Dynamic per-track preemption & active station priority synchronization
+# ---------------------------------------------------------------------------
+def test_prefetch_worker_preempts_immediately_when_active_station_switches_mid_sweep(tmp_path: Path) -> None:
+    cache_dir = tmp_path / "preempt_cache"
+    downloaded_order: list[str] = []
+
+    def fake_extract(vid: str) -> CachedAudioStream | None:
+        return CachedAudioStream(
+            video_id=vid,
+            url=f"https://cdn.example/{vid}.m4a",
+            mime_type="audio/mp4",
+            expires_at=time.time() + 1800,
+        )
+
+    resolver = AudioStreamResolver(extractor=fake_extract)
+    rt_holder: dict[str, Any] = {}
+    switched = {"done": False}
+
+    def fake_downloader(stream: CachedAudioStream, part_path: Path) -> int:
+        data = (f"PREEMPT:{stream.video_id}" * 32).encode("utf-8")
+        part_path.write_bytes(data)
+        downloaded_order.append(stream.video_id)
+        # Immediately after download #1 (from pes_passion_groove), user switches to fast_furious_drive
+        if len(downloaded_order) == 1 and not switched["done"]:
+            switched["done"] = True
+            rt_holder["rt"]._touch_station_access("fast_furious_drive")
+        return len(data)
+
+    cache = OfflineAudioCache(cache_dir=cache_dir, audio_resolver=resolver, downloader=fake_downloader)
+    app = create_app(
+        db_path=tmp_path / "radio.db",
+        stations_path=PROJECT_ROOT / "config" / "stations.yaml",
+        model_dir=tmp_path / "models",
+        auto_dig=False,
+        audio_resolver=resolver,
+        audio_cache=cache,
+        auto_prefetch=False,
+    )
+    rt = app.state.runtime
+    rt_holder["rt"] = rt
+    db: RadioDatabase = rt.db
+
+    for i in range(12):
+        db.upsert_track(
+            "pes_passion_groove",
+            TrackEntity.build(artist=f"PES Artist {i}", title=f"PES Song {i}", video_id=f"PES_VID_{i:02d}", source="watch_playlist"),
+        )
+        db.upsert_track(
+            "fast_furious_drive",
+            TrackEntity.build(artist=f"FF Artist {i}", title=f"FF Song {i}", video_id=f"FFD_VID_{i:02d}", source="watch_playlist"),
+        )
+
+    rt._touch_station_access("pes_passion_groove")
+    added = rt.prefetch_worker.run_once()
+    assert added >= 11
+    # Track 1 came from pes_passion_groove; tracks 2..11 (10 tracks) must ALL come from fast_furious_drive
+    assert downloaded_order[0].startswith("PES_VID_")
+    assert len(downloaded_order) >= 11
+    assert all(vid.startswith("FFD_VID_") for vid in downloaded_order[1:11]), (
+        f"Expected 10 consecutive fast_furious_drive tracks right after switch, got: {downloaded_order[:12]}"
+    )
+
+
+def test_prefetch_endpoint_and_local_player_sync_active_station_priority(tmp_path: Path) -> None:
+    cache_dir = tmp_path / "sync_cache"
+    resolver = AudioStreamResolver(
+        extractor=lambda vid: CachedAudioStream(
+            video_id=vid,
+            url=f"https://cdn.example/{vid}.m4a",
+            mime_type="audio/mp4",
+            expires_at=time.time() + 1800,
+        )
+    )
+    downloaded_order: list[str] = []
+
+    def fake_downloader(stream: CachedAudioStream, part_path: Path) -> int:
+        data = (f"SYNC:{stream.video_id}" * 16).encode("utf-8")
+        part_path.write_bytes(data)
+        downloaded_order.append(stream.video_id)
+        return len(data)
+
+    cache = OfflineAudioCache(cache_dir=cache_dir, audio_resolver=resolver, downloader=fake_downloader)
+    sock_path = tmp_path / "mpv_sync.sock"
+    ipc = _FakeMpvIPCServer(sock_path)
+
+    def _connect(path: Path) -> socket.socket:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(str(path))
+        s.settimeout(0.2)
+        return s
+
+    mpv = MpvLocalPlayer(
+        audio_resolver=resolver,
+        audio_cache=cache,
+        socket_path=sock_path,
+        ipc_connector=_connect,
+        spawn_process=False,
+    )
+    app = create_app(
+        db_path=tmp_path / "radio.db",
+        stations_path=PROJECT_ROOT / "config" / "stations.yaml",
+        model_dir=tmp_path / "models",
+        auto_dig=False,
+        audio_resolver=resolver,
+        audio_cache=cache,
+        mpv_player=mpv,
+        auto_prefetch=False,
+    )
+    rt = app.state.runtime
+    db: RadioDatabase = rt.db
+    for i in range(10):
+        db.upsert_track(
+            "pes_passion_groove",
+            TrackEntity.build(artist=f"PES A{i}", title=f"PES T{i}", video_id=f"P_SYNC_{i:02d}", source="watch_playlist"),
+        )
+        db.upsert_track(
+            "fast_furious_drive",
+            TrackEntity.build(artist=f"FF A{i}", title=f"FF T{i}", video_id=f"F_SYNC_{i:02d}", source="watch_playlist"),
+        )
+        db.upsert_track(
+            "edm_dance_party",
+            TrackEntity.build(artist=f"EDM A{i}", title=f"EDM T{i}", video_id=f"E_SYNC_{i:02d}", source="watch_playlist"),
+        )
+
+    client = TestClient(app)
+    try:
+        rt._touch_station_access("pes_passion_groove")
+        assert rt.build_offline_prefetch_plan()[0] == ("pes_passion_groove", 10)
+
+        # POST /api/offline-cache/prefetch with station_id immediately promotes fast_furious_drive
+        resp_pf = client.post("/api/offline-cache/prefetch", json={"station_id": "fast_furious_drive"})
+        assert resp_pf.status_code == 200
+        body_pf = resp_pf.json()
+        assert body_pf["triggered"] is True
+        assert body_pf["active_station_id"] == "fast_furious_drive"
+        assert rt.prefetch_worker.get_active_station_id() == "fast_furious_drive"
+        assert rt.build_offline_prefetch_plan()[0] == ("fast_furious_drive", 10)
+
+        # Stop background thread spawned by force_start before verifying /play and /next sync deterministically
+        rt.prefetch_worker.stop()
+        assert _wait_until(lambda: not rt.prefetch_worker.is_prefetching)
+        if downloaded_order:
+            assert downloaded_order[0].startswith("F_SYNC_")
+
+        # POST /api/local-player/play syncs active_station_id to edm_dance_party
+        resp_play = client.post("/api/local-player/play", json={"station_id": "edm_dance_party"})
+        assert resp_play.status_code == 200
+        assert rt.prefetch_worker.get_active_station_id() == "edm_dance_party"
+        assert rt.build_offline_prefetch_plan()[0] == ("edm_dance_party", 10)
+
+        # POST /api/local-player/next syncs active_station_id to ukg_bass_bounce
+        resp_next = client.post("/api/local-player/next", json={"station_id": "ukg_bass_bounce", "event_type": "SKIP"})
+        assert resp_next.status_code == 200
+        assert rt.prefetch_worker.get_active_station_id() == "ukg_bass_bounce"
+        assert rt.build_offline_prefetch_plan()[0] == ("ukg_bass_bounce", 10)
+    finally:
+        rt.prefetch_worker.stop()
+        mpv.shutdown()
+        ipc.close()
+
