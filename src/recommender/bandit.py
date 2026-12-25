@@ -19,6 +19,7 @@ import logging
 import math
 import os
 import pickle
+import re
 import shutil
 import tempfile
 import threading
@@ -67,6 +68,50 @@ ALPHA_SESSION = 0.05
 SLOW_LR = 0.03
 SLOW_STEP_CLIP = 0.02
 SLOW_L2_ANCHOR = 0.02
+
+# Fast & Furious Drive tuning constants
+FAST_FURIOUS_NEGATIVE_STYLE_RE = re.compile(
+    r"\b(?:salsa|merengue|bachata|cumbia|mariachi|chicano\s+oldies|oldies|hardstyle|drill)\b",
+    re.IGNORECASE,
+)
+_FAST_FURIOUS_LATIN_STYLE_RE = re.compile(
+    r"(?:\b(?:ozuna|j\s*balvin|pitbull|don\s*omar|daddy\s*yankee|maluma|bad\s*bunny|"
+    r"nicky\s*jam|farruko|anuel|rauw|karol\s*g|becky\s*g|wisin|yandel|feid|sech|"
+    r"mamacita|ay\s*vamos|oye|hey\s*ma|bandoleros|danza\s*kuduro|con\s*calma|"
+    r"reggaeton|dembow|latin|urbano|perreo)\b|[áéíóúñ¿¡])",
+    re.IGNORECASE,
+)
+
+
+def score_fast_furious_bpm(bpm: float | None) -> float:
+    """BPM sweet-spot adjustment for fast_furious_drive (90-108 peak, <=116 tolerance)."""
+    if bpm is None or bpm <= 0.0:
+        return 0.0
+    val = float(bpm)
+    if 90.0 <= val <= 108.0:
+        return 0.22
+    if 108.0 < val <= 116.0:
+        return 0.06
+    if 82.0 <= val < 90.0:
+        return 0.02
+    if 116.0 < val <= 120.0:
+        return -0.08
+    if val > 132.0:
+        return -0.34
+    if val > 120.0:
+        return -0.26
+    return -0.26
+
+
+def classify_fast_furious_style(
+    artist: str,
+    title: str = "",
+    tags: list[str] | None = None,
+    seed_artist: str | None = None,
+) -> str:
+    """Classify a fast_furious_drive track/seed as 'latin' or 'street' for 5:5 balancing."""
+    text = " ".join([artist or "", title or "", " ".join(tags or []), seed_artist or ""])
+    return "latin" if _FAST_FURIOUS_LATIN_STYLE_RE.search(text) else "street"
 
 
 def _hash_bucket(text: str, num_buckets: int) -> int:
@@ -735,6 +780,27 @@ class ContextualBanditRecommender:
                 ):
                     total_scores[idx] -= 0.18
 
+        # Fast & Furious Drive: BPM 90-108 sweet spot & negative-style penalty
+        if self.station_id == "fast_furious_drive":
+            for idx, track in enumerate(candidates):
+                eff_bpm = measured_bpms[idx] if measured_bpms[idx] is not None else track.deezer_bpm
+                bpm_adj = score_fast_furious_bpm(eff_bpm)
+                if bpm_adj != 0.0:
+                    total_scores[idx] += bpm_adj
+                    exploit_scores[idx] += bpm_adj
+                meta_text = " ".join(
+                    [
+                        track.title or "",
+                        track.artist or "",
+                        " ".join(track.tags or []),
+                        track.discovery_route or "",
+                        track.seed_artist or "",
+                    ]
+                )
+                if FAST_FURIOUS_NEGATIVE_STYLE_RE.search(meta_text):
+                    total_scores[idx] -= 0.45
+                    exploit_scores[idx] -= 0.45
+
         # Stage 3 Consecutive-Seed Penalty: strongly penalize candidates sharing seed_artist
         # with the recent 2-3 played tracks to prevent single-seed loops.
         recent_seed_list = [
@@ -813,6 +879,22 @@ class ContextualBanditRecommender:
         batch_seed_counts: dict[str, int] = {}
         last_seed: str = recent_seed_list[0] if recent_seed_list else ""
 
+        is_ff_drive = self.station_id == "fast_furious_drive"
+        style_by_tid: dict[str, str] = {}
+        has_both_ff_styles = False
+        batch_style_counts: dict[str, int] = {"street": 0, "latin": 0}
+        style_cap = max(1, math.ceil(limit / 2.0))
+        if is_ff_drive:
+            for cand, _ in scored:
+                style_by_tid[cand.track.track_id] = classify_fast_furious_style(
+                    cand.track.artist,
+                    cand.track.title,
+                    cand.track.tags,
+                    cand.track.seed_artist,
+                )
+            unique_styles = set(style_by_tid.values())
+            has_both_ff_styles = "street" in unique_styles and "latin" in unique_styles
+
         available_seeds = {
             normalize_artist(c.track.seed_artist or "")
             for c, _ in scored
@@ -831,6 +913,8 @@ class ContextualBanditRecommender:
             prefer_distinct_seed: bool = False,
             avoid_last_seed: bool = False,
             enforce_seed_cap: bool = False,
+            preferred_style: str | None = None,
+            enforce_style_cap: bool = False,
         ) -> RankedCandidate | None:
             best_cand: RankedCandidate | None = None
             best_seed_count: int | None = None
@@ -840,6 +924,12 @@ class ContextualBanditRecommender:
                 a_norm = normalize_artist(cand.track.artist)
                 if not allow_recent_artist and a_norm in used_artists:
                     continue
+                if is_ff_drive and (preferred_style is not None or enforce_style_cap):
+                    c_style = style_by_tid.get(cand.track.track_id, "street")
+                    if preferred_style is not None and c_style != preferred_style:
+                        continue
+                    if enforce_style_cap and batch_style_counts.get(c_style, 0) >= style_cap:
+                        continue
                 s_norm = normalize_artist(cand.track.seed_artist or "")
                 if prefer_distinct_seed and s_norm and (s_norm in used_batch_seeds or s_norm in recent_seed_set):
                     continue
@@ -865,6 +955,9 @@ class ContextualBanditRecommender:
             if s_norm:
                 used_batch_seeds.add(s_norm)
                 batch_seed_counts[s_norm] = batch_seed_counts.get(s_norm, 0) + 1
+            if is_ff_drive:
+                c_style = style_by_tid.get(best_cand.track.track_id, "street")
+                batch_style_counts[c_style] = batch_style_counts.get(c_style, 0) + 1
             return best_cand
 
         # Reserve 30-40% forced Explore slots per batch (e.g. 1/3=33%, 2/5=40%, 4/10=40%)
@@ -882,12 +975,48 @@ class ContextualBanditRecommender:
             primary_pool = explore_pool if is_explore_slot else exploit_pool
             secondary_pool = exploit_pool if is_explore_slot else explore_pool
 
-            chosen = _pick_from(
-                primary_pool,
-                allow_recent_artist=False,
-                prefer_distinct_seed=True,
-                avoid_last_seed=True,
-            )
+            chosen: RankedCandidate | None = None
+            if is_ff_drive and has_both_ff_styles:
+                target_style = (
+                    "street" if batch_style_counts["street"] <= batch_style_counts["latin"] else "latin"
+                )
+                chosen = _pick_from(
+                    primary_pool,
+                    allow_recent_artist=False,
+                    prefer_distinct_seed=True,
+                    avoid_last_seed=True,
+                    preferred_style=target_style,
+                    enforce_style_cap=True,
+                )
+                if chosen is None:
+                    chosen = _pick_from(
+                        primary_pool,
+                        allow_recent_artist=False,
+                        avoid_last_seed=True,
+                        preferred_style=target_style,
+                        enforce_style_cap=True,
+                    )
+                if chosen is None:
+                    chosen = _pick_from(
+                        primary_pool,
+                        allow_recent_artist=False,
+                        preferred_style=target_style,
+                        enforce_style_cap=True,
+                    )
+                if chosen is None:
+                    chosen = _pick_from(
+                        primary_pool,
+                        allow_recent_artist=False,
+                        enforce_style_cap=True,
+                    )
+
+            if chosen is None:
+                chosen = _pick_from(
+                    primary_pool,
+                    allow_recent_artist=False,
+                    prefer_distinct_seed=True,
+                    avoid_last_seed=True,
+                )
             if chosen is None:
                 chosen = _pick_from(
                     primary_pool,

@@ -207,6 +207,28 @@ class CandidatePoolDigger:
             for artist in station.seed_artists[:4]:
                 _add(artist, "", artist, default_arch)
 
+        if station.station_id == "fast_furious_drive" and len(plan) >= 2:
+            from src.recommender.bandit import classify_fast_furious_style
+
+            street_rows: list[tuple[str, str, str, str | None]] = []
+            latin_rows: list[tuple[str, str, str, str | None]] = []
+            for row in plan:
+                if classify_fast_furious_style(row[0], row[1]) == "latin":
+                    latin_rows.append(row)
+                else:
+                    street_rows.append(row)
+            if street_rows and latin_rows:
+                interleaved: list[tuple[str, str, str, str | None]] = []
+                i = j = 0
+                while i < len(street_rows) or j < len(latin_rows):
+                    if i < len(street_rows):
+                        interleaved.append(street_rows[i])
+                        i += 1
+                    if j < len(latin_rows):
+                        interleaved.append(latin_rows[j])
+                        j += 1
+                plan = interleaved
+
         return plan[:max_seeds]
 
     def dig_station(

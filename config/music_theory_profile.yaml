@@ -93,7 +93,7 @@ archetypes:
     weights: {T1: 0.96, T2: 0.84, T3: 0.91, T4: 0.68, T5: 0.72}
   reggaeton_dembow_drive:
     label_ja: レゲトン・デンボウ高速ドライブ
-    weights: {T1: 0.72, T2: 0.97, T3: 0.80, T4: 0.86, T5: 0.96}
+    weights: {T1: 0.64, T2: 0.97, T3: 0.78, T4: 0.88, T5: 0.96}
 
 stations:
   - station_id: pes_passion_groove
@@ -696,13 +696,13 @@ stations:
     vibe: 夜の高速・レゲトン・ラテン＆ストリートドライブ
     region_policy: mixed
     target_theory_vector:
-      T1: 0.72
+      T1: 0.64
       T2: 0.97
-      T3: 0.80
-      T4: 0.86
+      T3: 0.78
+      T4: 0.88
       T5: 0.96
     bpm_zones:
-      - "90-118"
+      - "90-108"
     theory_archetypes:
       - reggaeton_dembow_drive
       - bouncy_808_tresillo
@@ -716,38 +716,38 @@ stations:
       - latin urban
     seed_artists:
       - "G-Eazy & Kehlani"
-      - Teriyaki Boyz
       - "Black Eyed Peas, Ozuna & J. Rey Soul"
+      - Teriyaki Boyz
       - J Balvin
-      - Pitbull
       - Grits
+      - Pitbull
+      - Wiz Khalifa
       - Don Omar
+      - Ludacris
       - Daddy Yankee
+      - Sean Paul
       - Ozuna
       - Maluma
       - Bad Bunny
-      - Wiz Khalifa
-      - Ludacris
       - Nicky Jam
-      - Sean Paul
     spotify_anchor_seeds:
       - "G-Eazy & Kehlani - Good Life"
-      - "Teriyaki Boyz - Tokyo Drift"
       - "Black Eyed Peas, Ozuna & J. Rey Soul - Mamacita"
+      - "Teriyaki Boyz - Tokyo Drift"
       - "J Balvin - Ay Vamos"
-      - "Pitbull - Oye"
       - "Grits - My Life Be Like (Ooh Aah)"
+      - "Pitbull - Oye"
+      - "Wiz Khalifa & 2 Chainz - We Own It"
       - "Pitbull & J Balvin - Hey Ma"
+      - "Ludacris - Act a Fool"
       - "Don Omar - Bandoleros"
+      - "Sean Paul - Temperature"
       - "Don Omar - Danza Kuduro"
       - "Daddy Yankee - Con Calma"
       - "Ozuna - Baila Baila Baila"
       - "Maluma - Felices los 4"
       - "Bad Bunny - Dakiti"
-      - "Wiz Khalifa & 2 Chainz - We Own It"
-      - "Ludacris - Act a Fool"
       - "Nicky Jam - El Perdon"
-      - "Sean Paul - Temperature"
     pes_anchors: []
     emily_anchors: []
     discovery_queries: []

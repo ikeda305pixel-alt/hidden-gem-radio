@@ -123,7 +123,7 @@ _SIGNAL_PATTERNS: dict[str, tuple[re.Pattern[str], dict[str, float]]] = {
             r"(?:ワイスピ|ワイルドスピード|レゲトン|高速ドライブ))",
             re.IGNORECASE,
         ),
-        {"T1": 0.10, "T2": 0.26, "T3": 0.14, "T4": 0.18, "T5": 0.24},
+        {"T1": 0.04, "T2": 0.28, "T3": 0.14, "T4": 0.20, "T5": 0.26},
     ),
 }
 

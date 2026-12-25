@@ -1749,18 +1749,22 @@ def test_fast_furious_drive_dna_mir_calibration_and_stoppers(tmp_path: Path) -> 
     us = by_id["us_hiphop_bouncy"]
     edm = by_id["edm_dance_party"]
 
-    # 1. Theory DNA vector emphasizes T2 (tresillo/dembow bounce) and T5 (pulse & hook)
+    # 1. Theory DNA vector emphasizes T2 (tresillo/dembow bounce) and T5 (pulse & hook), suppresses T1
     assert ff.name == "ワイスピ・ドライブ"
     assert ff.region_policy == "mixed"
-    assert ff.bpm_zones == ["90-118"]
-    assert ff.target_theory_vector["T2"] == 0.97
-    assert ff.target_theory_vector["T5"] == 0.96
-    assert ff.target_theory_vector["T4"] == 0.86
+    assert ff.bpm_zones == ["90-108"]
+    assert ff.target_theory_vector == {
+        "T1": 0.64,
+        "T2": 0.97,
+        "T3": 0.78,
+        "T4": 0.88,
+        "T5": 0.96,
+    }
     assert ff.target_theory_vector["T2"] > us.target_theory_vector["T2"]
     assert ff.target_theory_vector["T2"] > edm.target_theory_vector["T2"]
     assert ff.target_theory_vector["T5"] > us.target_theory_vector["T5"]
 
-    # 2. 16-dim MIR offline prior & axis weights highlight rhythm/syncopation/sub-bass/punch
+    # 2. 16-dim MIR offline prior & 4-layer axis weights (Rhythm 1.4x > Timbre 1.25x > Harmony 0.95x > Cult 0.9x)
     c_ff, w_ff = default_station_profile_vectors("fast_furious_drive")
     c_us, _ = default_station_profile_vectors("us_hiphop_bouncy")
     assert not np.allclose(c_ff, c_us)
@@ -1770,6 +1774,11 @@ def test_fast_furious_drive_dna_mir_calibration_and_stoppers(tmp_path: Path) -> 
     assert c_ff[10] >= 0.85  # c3_loudness_dynamic_punch
     assert w_ff[2] > w_ff[0]  # syncopation emphasized over raw BPM
     assert abs(float(np.mean(w_ff)) - 1.0) < 1e-6
+    mean_a = float(np.mean(w_ff[0:4]))
+    mean_b = float(np.mean(w_ff[4:8]))
+    mean_c = float(np.mean(w_ff[8:12]))
+    mean_d = float(np.mean(w_ff[12:16]))
+    assert mean_a > mean_c > mean_b > mean_d
 
     # 3. Calibration gives priority 6 tracks higher weight than non-priority anchors
     db = RadioDatabase(tmp_path / "radio.db")
@@ -1846,6 +1855,186 @@ def test_fast_furious_drive_dna_mir_calibration_and_stoppers(tmp_path: Path) -> 
         ids = [s["station_id"] for s in resp.json()["stations"]]
         assert len(ids) == 11
         assert "fast_furious_drive" in ids
+
+
+def test_fast_furious_drive_bpm_sweetspot_negative_styles_and_50_50_balance(tmp_path: Path) -> None:
+    from src.recommender.bandit import (
+        FAST_FURIOUS_NEGATIVE_STYLE_RE,
+        classify_fast_furious_style,
+        score_fast_furious_bpm,
+    )
+
+    # 1. BPM sweet spot (90-108 peak, <=116 tolerance, >120 & <82 penalized)
+    assert score_fast_furious_bpm(98.0) > score_fast_furious_bpm(112.0) > 0
+    assert score_fast_furious_bpm(125.0) < 0
+    assert score_fast_furious_bpm(75.0) < 0
+
+    by_id = {s.station_id: s for s in default_theory_stations()}
+    ff = by_id["fast_furious_drive"]
+    db = RadioDatabase(tmp_path / "ff_tune.db")
+    bandit = ContextualBanditRecommender(
+        station_id="fast_furious_drive",
+        seed_tags=ff.seed_tags,
+        model_path=tmp_path / "b_ff.pkl",
+        station_config=ff,
+        db=db,
+    )
+
+    common_mir = [0.33, 0.88, 0.93, 0.87, 0.48, 0.50, 0.52, 0.46, 0.54, 0.28, 0.88, 0.68, 0.70, 0.84, 0.90, 0.66]
+    t_sweet = TrackEntity.build(
+        artist="Street Driver A",
+        title="Night Highway Bounce",
+        tags=["street drive hip hop"],
+        view_count=2_000_000,
+        video_id="FF_BPM_98",
+        source="watch_playlist",
+        seed_artist="G-Eazy & Kehlani",
+        cooccurrence_count=2,
+        deezer_id=101,
+        deezer_bpm=98.0,
+        mir_vector=common_mir,
+    )
+    t_edm = TrackEntity.build(
+        artist="Club Runner B",
+        title="Festival Speed 125",
+        tags=["street drive hip hop"],
+        view_count=2_000_000,
+        video_id="FF_BPM_125",
+        source="watch_playlist",
+        seed_artist="Teriyaki Boyz",
+        cooccurrence_count=2,
+        deezer_id=102,
+        deezer_bpm=125.0,
+        mir_vector=common_mir,
+    )
+    t_lofi = TrackEntity.build(
+        artist="Sleepy Beat C",
+        title="Slow Rain 75",
+        tags=["street drive hip hop"],
+        view_count=2_000_000,
+        video_id="FF_BPM_75",
+        source="watch_playlist",
+        seed_artist="Grits",
+        cooccurrence_count=2,
+        deezer_id=103,
+        deezer_bpm=75.0,
+        mir_vector=common_mir,
+    )
+    t_salsa = TrackEntity.build(
+        artist="Tropical Band D",
+        title="Fiesta Salsa Night",
+        tags=["salsa", "latin"],
+        view_count=2_000_000,
+        video_id="FF_NEG_SALSA",
+        source="watch_playlist",
+        seed_artist="Don Omar",
+        cooccurrence_count=2,
+        deezer_id=104,
+        deezer_bpm=98.0,
+        mir_vector=common_mir,
+    )
+    t_oldies = TrackEntity.build(
+        artist="Cruiser E",
+        title="Chicano Oldies Mix",
+        tags=["chicano oldies"],
+        view_count=2_000_000,
+        video_id="FF_NEG_OLDIES",
+        source="watch_playlist",
+        seed_artist="Pitbull",
+        cooccurrence_count=2,
+        deezer_id=105,
+        deezer_bpm=98.0,
+        mir_vector=common_mir,
+    )
+    t_drill = TrackEntity.build(
+        artist="Dark Drill F",
+        title="Midnight Drill",
+        tags=["drill"],
+        view_count=2_000_000,
+        video_id="FF_NEG_DRILL",
+        source="watch_playlist",
+        seed_artist="Wiz Khalifa",
+        cooccurrence_count=2,
+        deezer_id=106,
+        deezer_bpm=98.0,
+        mir_vector=common_mir,
+    )
+
+    for neg_kw in ("salsa", "merengue", "bachata", "cumbia", "mariachi", "oldies", "chicano oldies", "hardstyle", "drill"):
+        assert FAST_FURIOUS_NEGATIVE_STYLE_RE.search(neg_kw) is not None
+
+    ranked = bandit.rank_candidates(
+        [t_salsa, t_oldies, t_drill, t_edm, t_lofi, t_sweet],
+        seen_artists=set(),
+        max_popularity_views=500_000_000,
+        limit=6,
+    )
+    scores_by_vid = {r.track.video_id: r.score for r in ranked}
+    assert scores_by_vid["FF_BPM_98"] > scores_by_vid["FF_BPM_125"]
+    assert scores_by_vid["FF_BPM_98"] > scores_by_vid["FF_BPM_75"]
+    assert scores_by_vid["FF_BPM_98"] > scores_by_vid["FF_NEG_SALSA"] + 0.30
+    assert scores_by_vid["FF_BPM_98"] > scores_by_vid["FF_NEG_OLDIES"] + 0.30
+    assert scores_by_vid["FF_BPM_98"] > scores_by_vid["FF_NEG_DRILL"] + 0.30
+
+    # 2. Seed plan interleaves English street & cool Latin 5:5 even if history weighted_seeds skew Latin
+    skewed_ff = StationConfig.from_dict(ff.to_dict())
+    skewed_ff.weighted_seeds = [
+        {"artist": "Don Omar", "top_title": "Bandoleros", "weight": 1.0},
+        {"artist": "Ozuna", "top_title": "Baila Baila Baila", "weight": 0.95},
+        {"artist": "Maluma", "top_title": "Felices los 4", "weight": 0.90},
+        {"artist": "Daddy Yankee", "top_title": "Con Calma", "weight": 0.85},
+    ]
+    digger = CandidatePoolDigger(db=db, yt_adapter=YouTubeMusicAdapter())
+    plan = digger._build_station_seed_plan(skewed_ff, max_seeds=6)
+    plan_styles = [classify_fast_furious_style(row[0], row[1]) for row in plan]
+    assert plan_styles.count("street") == 3
+    assert plan_styles.count("latin") == 3
+
+    # 3. Bandit Stage 3 batch keeps ~5:5 balance (3 street / 3 latin) when both styles exist
+    mixed_cands = [
+        TrackEntity.build(
+            artist=f"Latin Star {i}",
+            title=f"Reggaeton Night {i}",
+            tags=["reggaeton", "dembow"],
+            view_count=2_000_000,
+            video_id=f"FF_LAT_{i}",
+            source="watch_playlist",
+            seed_artist=["Ozuna", "J Balvin", "Pitbull", "Don Omar"][i],
+            cooccurrence_count=3,
+            deezer_id=200 + i,
+            deezer_bpm=98.0,
+            mir_vector=common_mir,
+        )
+        for i in range(4)
+    ] + [
+        TrackEntity.build(
+            artist=f"Street MC {i}",
+            title=f"Highway Drive {i}",
+            tags=["street drive hip hop"],
+            view_count=2_000_000,
+            video_id=f"FF_STR_{i}",
+            source="watch_playlist",
+            seed_artist=["G-Eazy & Kehlani", "Teriyaki Boyz", "Grits", "Ludacris"][i],
+            cooccurrence_count=2,
+            deezer_id=300 + i,
+            deezer_bpm=98.0,
+            mir_vector=common_mir,
+        )
+        for i in range(4)
+    ]
+    balanced_batch = bandit.rank_candidates(
+        mixed_cands,
+        seen_artists=set(),
+        max_popularity_views=500_000_000,
+        limit=6,
+    )
+    batch_styles = [
+        classify_fast_furious_style(r.track.artist, r.track.title, r.track.tags, r.track.seed_artist)
+        for r in balanced_batch
+    ]
+    assert batch_styles.count("street") == 3
+    assert batch_styles.count("latin") == 3
+
 
 
 
