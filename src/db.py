@@ -9,6 +9,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from src.models import LEGACY_STATION_ID_MAP, TrackEntity, normalize_artist
@@ -202,6 +203,28 @@ class RadioDatabase:
                     sample_counts_json TEXT NOT NULL DEFAULT '{}',
                     updated_at REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS youtube_playlists (
+                    station_id TEXT PRIMARY KEY,
+                    playlist_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS youtube_sync_queue (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    video_id TEXT NOT NULL,
+                    station_id TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    retry_count INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    created_at TEXT NOT NULL,
+                    synced_at TEXT,
+                    UNIQUE(video_id, station_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_yt_sync_status
+                    ON youtube_sync_queue(status, retry_count, id);
                 """
             )
             # Safe idempotent migration for pre-existing radio.db files
@@ -1266,6 +1289,227 @@ class RadioDatabase:
                 "preserved_playlist_tracks": preserved_playlists,
                 "preserved_feedback_events": preserved_feedback,
             }
+
+    # --- YouTube Data API v3 Genre-Playlist Sync Queue ---
+    @staticmethod
+    def _utc_iso() -> str:
+        from datetime import UTC, datetime
+
+        return datetime.now(UTC).isoformat()
+
+    def get_youtube_playlist(self, station_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT station_id, playlist_id, title, updated_at FROM youtube_playlists WHERE station_id = ?",
+                (str(station_id),),
+            ).fetchone()
+        if not row:
+            return None
+        pid = str(row["playlist_id"])
+        return {
+            "station_id": str(row["station_id"]),
+            "playlist_id": pid,
+            "title": str(row["title"]),
+            "url": f"https://www.youtube.com/playlist?list={pid}",
+            "updated_at": str(row["updated_at"]),
+        }
+
+    def save_youtube_playlist(self, station_id: str, playlist_id: str, title: str) -> dict[str, Any]:
+        now_iso = self._utc_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO youtube_playlists (station_id, playlist_id, title, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(station_id) DO UPDATE SET
+                    playlist_id = excluded.playlist_id,
+                    title = excluded.title,
+                    updated_at = excluded.updated_at
+                """,
+                (str(station_id), str(playlist_id), str(title), now_iso),
+            )
+        return {
+            "station_id": str(station_id),
+            "playlist_id": str(playlist_id),
+            "title": str(title),
+            "url": f"https://www.youtube.com/playlist?list={playlist_id}",
+            "updated_at": now_iso,
+        }
+
+    def list_youtube_playlists(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT station_id, playlist_id, title, updated_at FROM youtube_playlists ORDER BY station_id ASC"
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            pid = str(row["playlist_id"])
+            result.append(
+                {
+                    "station_id": str(row["station_id"]),
+                    "playlist_id": pid,
+                    "title": str(row["title"]),
+                    "url": f"https://www.youtube.com/playlist?list={pid}",
+                    "updated_at": str(row["updated_at"]),
+                }
+            )
+        return result
+
+    def enqueue_youtube_sync(self, video_id: str, station_id: str) -> bool:
+        """Enqueue (video_id, station_id) for YouTube playlist sync (deduplicated)."""
+        clean_vid = sanitize_video_id(video_id)
+        clean_sid = str(station_id or "").strip()
+        if not clean_vid or not clean_sid:
+            return False
+        now_iso = self._utc_iso()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO youtube_sync_queue
+                    (video_id, station_id, status, retry_count, last_error, created_at, synced_at)
+                VALUES (?, ?, 'pending', 0, NULL, ?, NULL)
+                """,
+                (clean_vid, clean_sid, now_iso),
+            )
+            return cur.rowcount > 0
+
+    def enqueue_all_existing_good_tracks(self, *, retry_failed: bool = True) -> int:
+        """Enqueue all historical GOOD feedback tracks into youtube_sync_queue."""
+        now_iso = self._utc_iso()
+        count = 0
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT COALESCE(fe.video_id, t.video_id) AS vid, fe.station_id AS sid
+                FROM feedback_events fe
+                LEFT JOIN tracks t ON t.track_id = fe.track_id
+                WHERE UPPER(fe.event_type) = 'GOOD'
+                """
+            ).fetchall()
+            for row in rows:
+                clean_vid = sanitize_video_id(row["vid"])
+                clean_sid = str(row["sid"] or "").strip()
+                if not clean_vid or not clean_sid:
+                    continue
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO youtube_sync_queue
+                        (video_id, station_id, status, retry_count, last_error, created_at, synced_at)
+                    VALUES (?, ?, 'pending', 0, NULL, ?, NULL)
+                    """,
+                    (clean_vid, clean_sid, now_iso),
+                )
+                count += max(0, cur.rowcount)
+            if retry_failed:
+                cur_retry = conn.execute(
+                    """
+                    UPDATE youtube_sync_queue
+                    SET status = 'pending', retry_count = 0, last_error = NULL
+                    WHERE status = 'failed'
+                    """
+                )
+                count += max(0, cur_retry.rowcount)
+        return count
+
+    def get_pending_youtube_syncs(self, limit: int = 20) -> list[dict[str, Any]]:
+        lim = max(1, int(limit))
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, video_id, station_id, status, retry_count, last_error, created_at, synced_at
+                FROM youtube_sync_queue
+                WHERE status = 'pending'
+                ORDER BY id ASC
+                LIMIT ?
+                """,
+                (lim,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_youtube_sync_done(
+        self,
+        queue_id: int | None = None,
+        *,
+        video_id: str | None = None,
+        station_id: str | None = None,
+    ) -> None:
+        now_iso = self._utc_iso()
+        with self._connect() as conn:
+            if queue_id is not None:
+                conn.execute(
+                    """
+                    UPDATE youtube_sync_queue
+                    SET status = 'synced', last_error = NULL, synced_at = ?
+                    WHERE id = ?
+                    """,
+                    (now_iso, int(queue_id)),
+                )
+            elif video_id and station_id:
+                conn.execute(
+                    """
+                    UPDATE youtube_sync_queue
+                    SET status = 'synced', last_error = NULL, synced_at = ?
+                    WHERE video_id = ? AND station_id = ?
+                    """,
+                    (now_iso, str(video_id), str(station_id)),
+                )
+
+    def mark_youtube_sync_failed(
+        self,
+        queue_id: int | None = None,
+        *,
+        video_id: str | None = None,
+        station_id: str | None = None,
+        error: str = "",
+        permanent: bool = False,
+        max_retries: int = 10,
+    ) -> None:
+        err_msg = str(error or "")[:500]
+        with self._connect() as conn:
+            if queue_id is not None:
+                row = conn.execute(
+                    "SELECT retry_count FROM youtube_sync_queue WHERE id = ?",
+                    (int(queue_id),),
+                ).fetchone()
+                new_retry = int(row["retry_count"] or 0) + 1 if row else 1
+                new_status = "failed" if (permanent or new_retry >= max_retries) else "pending"
+                conn.execute(
+                    """
+                    UPDATE youtube_sync_queue
+                    SET status = ?, retry_count = ?, last_error = ?
+                    WHERE id = ?
+                    """,
+                    (new_status, new_retry, err_msg, int(queue_id)),
+                )
+            elif video_id and station_id:
+                row = conn.execute(
+                    "SELECT id, retry_count FROM youtube_sync_queue WHERE video_id = ? AND station_id = ?",
+                    (str(video_id), str(station_id)),
+                ).fetchone()
+                if row:
+                    new_retry = int(row["retry_count"] or 0) + 1
+                    new_status = "failed" if (permanent or new_retry >= max_retries) else "pending"
+                    conn.execute(
+                        """
+                        UPDATE youtube_sync_queue
+                        SET status = ?, retry_count = ?, last_error = ?
+                        WHERE id = ?
+                        """,
+                        (new_status, new_retry, err_msg, int(row["id"])),
+                    )
+
+    def get_youtube_sync_status(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) AS cnt FROM youtube_sync_queue GROUP BY status"
+            ).fetchall()
+        counts = {str(r["status"]): int(r["cnt"]) for r in rows}
+        return {
+            "pending_count": counts.get("pending", 0),
+            "synced_count": counts.get("synced", 0),
+            "failed_count": counts.get("failed", 0),
+            "playlists": self.list_youtube_playlists(),
+        }
 
     @staticmethod
     def _row_to_track(row: sqlite3.Row) -> TrackEntity:

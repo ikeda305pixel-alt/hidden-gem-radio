@@ -20,6 +20,7 @@ from src.adapters.audio_stream import AudioStreamResolver
 from src.adapters.deezer import DeezerClient
 from src.adapters.mpv_player import MpvLocalPlayer
 from src.adapters.youtube import YouTubeMusicAdapter
+from src.adapters.youtube_sync import YouTubeDataSyncClient, YouTubeSyncWorker
 from src.analytics.feedback_report import (
     format_report_markdown,
     generate_feedback_report,
@@ -154,6 +155,8 @@ class RadioRuntime:
         mpv_player: MpvLocalPlayer | None = None,
         audio_cache: OfflineAudioCache | None = None,
         auto_prefetch: bool | None = None,
+        youtube_sync_client: YouTubeDataSyncClient | None = None,
+        auto_youtube_sync: bool | None = None,
     ) -> None:
         self.stations_path = Path(stations_path)
         self.model_dir = Path(model_dir)
@@ -220,6 +223,23 @@ class RadioRuntime:
             active_station_provider=self.get_active_station_id,
             enabled=(bool(auto_dig) if auto_prefetch is None else bool(auto_prefetch)),
         )
+
+        data_dir = Path(db_path).parent
+        self.youtube_sync_client = youtube_sync_client or YouTubeDataSyncClient(
+            client_secret_path=data_dir / "youtube_client_secret.json",
+            token_path=data_dir / "youtube_token.json",
+        )
+        self.youtube_sync_worker = YouTubeSyncWorker(
+            self.db,
+            self.youtube_sync_client,
+            station_name_resolver=lambda sid: self.stations[sid].name if sid in self.stations else sid,
+            enabled=(bool(auto_dig) if auto_youtube_sync is None else bool(auto_youtube_sync)),
+        )
+
+    def get_youtube_sync_status(self) -> dict[str, Any]:
+        status = self.db.get_youtube_sync_status()
+        status["authenticated"] = self.youtube_sync_client.is_authenticated()
+        return status
 
     def get_active_station_id(self) -> str | None:
         """Return currently selected or playing station ID if known and valid."""
@@ -755,6 +775,8 @@ def create_app(
     mpv_player: MpvLocalPlayer | None = None,
     audio_cache: OfflineAudioCache | None = None,
     auto_prefetch: bool | None = None,
+    youtube_sync_client: YouTubeDataSyncClient | None = None,
+    auto_youtube_sync: bool | None = None,
 ) -> FastAPI:
     """Create configured FastAPI application."""
     runtime = RadioRuntime(
@@ -769,15 +791,20 @@ def create_app(
         mpv_player=mpv_player,
         audio_cache=audio_cache,
         auto_prefetch=auto_prefetch,
+        youtube_sync_client=youtube_sync_client,
+        auto_youtube_sync=auto_youtube_sync,
     )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if runtime.prefetch_worker.enabled:
             runtime.prefetch_worker.start()
+        if runtime.youtube_sync_worker.enabled:
+            runtime.youtube_sync_worker.start()
         try:
             yield
         finally:
+            runtime.youtube_sync_worker.stop()
             runtime.prefetch_worker.stop()
             runtime.mpv_player.shutdown()
 
@@ -823,6 +850,22 @@ def create_app(
         report = generate_feedback_report(str(runtime.db.db_path), days=days)
         markdown = format_report_markdown(report)
         return {"report": report, "markdown": markdown}
+
+    # --- YouTube Data API v3 Genre-Playlist Auto-Sync API ---
+    @app.get("/api/youtube-sync/status")
+    def api_youtube_sync_status() -> dict[str, Any]:
+        return runtime.get_youtube_sync_status()
+
+    @app.post("/api/youtube-sync/sync-all")
+    def api_youtube_sync_all() -> dict[str, Any]:
+        enqueued = runtime.db.enqueue_all_existing_good_tracks(retry_failed=True)
+        authed = runtime.youtube_sync_client.is_authenticated()
+        if authed and runtime.youtube_sync_worker.enabled:
+            runtime.youtube_sync_worker.trigger(reason="sync_all")
+        status = runtime.get_youtube_sync_status()
+        status["enqueued"] = enqueued
+        status["triggered"] = authed
+        return status
 
     # --- Server-side Native mpv Remote Control Endpoints ---
     @app.get("/api/local-player/state")
@@ -1288,6 +1331,9 @@ def create_app(
         playlist_saved: dict[str, Any] | None = None
         yt_sync: dict[str, Any] | None = None
         if event == "GOOD" and track.video_id:
+            runtime.db.enqueue_youtube_sync(track.video_id, station.station_id)
+            if runtime.youtube_sync_client.is_authenticated() and runtime.youtube_sync_worker.enabled:
+                runtime.youtube_sync_worker.trigger(reason="good")
             if req.playlist_id and runtime.db.playlist_exists(req.playlist_id):
                 playlist_saved = runtime.db.add_track_to_playlist(
                     req.playlist_id,

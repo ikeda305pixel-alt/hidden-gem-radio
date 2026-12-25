@@ -719,6 +719,7 @@
         <span class="offline-cache-pill" id="offlineCacheBadge" title="オフライン音声バッファ在庫">💾 0曲 / 0MB</span>
         <button class="offline-prefetch-btn" id="btnOfflinePrefetch" type="button" title="オフライン音声バッファを今すぐ補充">📥 今すぐ補充</button>
         <button class="offline-prefetch-btn" id="btnFeedbackReport" type="button" title="GOOD/BAD フィードバック自動分析レポート">📊 分析</button>
+        <button class="offline-prefetch-btn" id="btnYoutubeSync" type="button" title="YouTube ジャンル別プレイリスト自動連携">▶ YT未連携</button>
         <button class="mode-toggle-btn" id="btnModeToggle" type="button">音声モード（裏再生◎）</button>
         <div class="status-pill" id="statusPill">局を読み込み中...</div>
       </div>
@@ -840,6 +841,20 @@
     </div>
   </div>
 
+  <div id="youtubeSyncModal" class="report-modal-backdrop" role="dialog" aria-modal="true" aria-label="YouTube ジャンル別プレイリスト自動連携">
+    <div class="report-modal">
+      <div class="report-modal-header">
+        <strong>▶ YouTube ジャンル別プレイリスト自動連携</strong>
+        <div class="report-modal-actions">
+          <button id="btnYoutubeSyncAll" class="offline-prefetch-btn" type="button">🔄 過去のGOODを一括同期</button>
+          <span id="youtubeSyncActionStatus" style="font-size:0.74rem;color:#86efac;"></span>
+          <button id="btnCloseYoutubeSync" class="offline-prefetch-btn" type="button" aria-label="閉じる">✕</button>
+        </div>
+      </div>
+      <div id="youtubeSyncBody" class="report-modal-body">読み込み中...</div>
+    </div>
+  </div>
+
   <script src="https://www.youtube.com/iframe_api"></script>
   <script>
     const state = {
@@ -880,6 +895,7 @@
       offlineCacheStatus: null,
       offlineCacheByStation: {},
       lastFeedbackReportMarkdown: "",
+      youtubeSyncStatus: null,
       isSeekingAudioBar: false,
       consecutiveAudioErrors: 0,
       audioTrackRetryCount: 0,
@@ -912,6 +928,12 @@
       feedbackReportDaysSelect: document.getElementById("feedbackReportDaysSelect"),
       feedbackReportCopyStatus: document.getElementById("feedbackReportCopyStatus"),
       feedbackReportBody: document.getElementById("feedbackReportBody"),
+      btnYoutubeSync: document.getElementById("btnYoutubeSync"),
+      youtubeSyncModal: document.getElementById("youtubeSyncModal"),
+      btnCloseYoutubeSync: document.getElementById("btnCloseYoutubeSync"),
+      btnYoutubeSyncAll: document.getElementById("btnYoutubeSyncAll"),
+      youtubeSyncActionStatus: document.getElementById("youtubeSyncActionStatus"),
+      youtubeSyncBody: document.getElementById("youtubeSyncBody"),
       btnModeToggle: document.getElementById("btnModeToggle"),
       ytPlayerBox: document.getElementById("ytPlayer"),
       audioArtworkBox: document.getElementById("audioArtworkBox"),
@@ -3264,6 +3286,137 @@
       });
     }
 
+    function updateYoutubeSyncBadge(status) {
+      if (!el.btnYoutubeSync || !status) return;
+      if (!status.authenticated) {
+        el.btnYoutubeSync.textContent = "▶ YT未連携";
+      } else if ((status.pending_count || 0) > 0) {
+        el.btnYoutubeSync.textContent = `▶ YT同期待ち(${status.pending_count})`;
+      } else {
+        el.btnYoutubeSync.textContent = "▶ YT同期済";
+      }
+    }
+
+    function renderYoutubeSyncModal(status) {
+      if (!el.youtubeSyncBody) return;
+      const st = status || {};
+      const authed = Boolean(st.authenticated);
+      const authLabel = authed ? "連携済み（自動同期 ON）" : "未連携";
+      const playlists = st.playlists || [];
+      const playlistHtml = playlists.length
+        ? playlists.map((p) => {
+            const safeUrl = String(p.url || "").startsWith("https://www.youtube.com/playlist?list=")
+              ? p.url
+              : "#";
+            return `<li><a href="${escapeReportHtml(safeUrl)}" target="_blank" rel="noopener" style="color:#7dd3fc;">${escapeReportHtml(p.title || p.station_id)}</a> <span style="color:#94a3b8;font-size:0.74rem;">(${escapeReportHtml(p.station_id)})</span></li>`;
+          }).join("")
+        : "<li>まだ作成されたジャンル別プレイリストはありません</li>";
+
+      const setupGuide = authed
+        ? ""
+        : `<div style="margin-top:12px;padding:10px;border-radius:10px;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.35);font-size:0.78rem;color:#fde68a;">
+            <strong>初回セットアップ手順（Termux / ローカル）:</strong><br/>
+            1. Google Cloud Console のデスクトップ OAuth クライアント JSON を <code>data/youtube_client_secret.json</code> に配置<br/>
+            2. <code>python3 -m src.adapters.youtube_sync --auth</code> を実行し、表示 URL で許可後にコードを貼り付け
+          </div>`;
+
+      el.youtubeSyncBody.innerHTML = `
+        <div class="report-kpi-grid">
+          <div class="report-kpi-card"><div class="report-kpi-val" style="font-size:0.95rem;">${escapeReportHtml(authLabel)}</div><div class="report-kpi-label">状態</div></div>
+          <div class="report-kpi-card"><div class="report-kpi-val">${st.synced_count || 0}</div><div class="report-kpi-label">同期済</div></div>
+          <div class="report-kpi-card"><div class="report-kpi-val">${st.pending_count || 0}</div><div class="report-kpi-label">同期待ち</div></div>
+          <div class="report-kpi-card"><div class="report-kpi-val">${st.failed_count || 0}</div><div class="report-kpi-label">失敗</div></div>
+        </div>
+        <div class="report-section-title">ジャンル別 YouTube プレイリスト</div>
+        <ul class="report-rec-list">${playlistHtml}</ul>
+        ${setupGuide}
+      `;
+    }
+
+    async function refreshYoutubeSyncStatus() {
+      try {
+        const res = await fetchJson("/api/youtube-sync/status", {}, 5000);
+        state.youtubeSyncStatus = res;
+        updateYoutubeSyncBadge(res);
+        if (el.youtubeSyncModal && el.youtubeSyncModal.classList && el.youtubeSyncModal.classList.contains("open")) {
+          renderYoutubeSyncModal(res);
+        }
+        return res;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function openYoutubeSyncModal() {
+      if (el.youtubeSyncModal && el.youtubeSyncModal.classList) {
+        el.youtubeSyncModal.classList.add("open");
+      }
+      if (el.youtubeSyncActionStatus) {
+        el.youtubeSyncActionStatus.textContent = "";
+      }
+      if (state.youtubeSyncStatus) {
+        renderYoutubeSyncModal(state.youtubeSyncStatus);
+      }
+      refreshYoutubeSyncStatus();
+    }
+
+    function closeYoutubeSyncModal() {
+      if (el.youtubeSyncModal && el.youtubeSyncModal.classList) {
+        el.youtubeSyncModal.classList.remove("open");
+      }
+    }
+
+    async function triggerYoutubeSyncAll() {
+      if (el.btnYoutubeSyncAll) {
+        el.btnYoutubeSyncAll.disabled = true;
+      }
+      if (el.youtubeSyncActionStatus) {
+        el.youtubeSyncActionStatus.textContent = "同期キューへ登録中...";
+      }
+      try {
+        const res = await fetchJson("/api/youtube-sync/sync-all", { method: "POST" }, 8000);
+        state.youtubeSyncStatus = res;
+        updateYoutubeSyncBadge(res);
+        renderYoutubeSyncModal(res);
+        if (el.youtubeSyncActionStatus) {
+          el.youtubeSyncActionStatus.textContent = res.triggered
+            ? `${res.enqueued || 0} 件をキュー追加し同期開始`
+            : `${res.enqueued || 0} 件をキュー保存（未連携）`;
+        }
+      } catch (_) {
+        if (el.youtubeSyncActionStatus) {
+          el.youtubeSyncActionStatus.textContent = "一括同期リクエストに失敗しました";
+        }
+      } finally {
+        if (el.btnYoutubeSyncAll) {
+          el.btnYoutubeSyncAll.disabled = false;
+        }
+      }
+    }
+
+    if (el.btnYoutubeSync) {
+      el.btnYoutubeSync.addEventListener("click", () => {
+        openYoutubeSyncModal();
+      });
+    }
+    if (el.btnCloseYoutubeSync) {
+      el.btnCloseYoutubeSync.addEventListener("click", () => {
+        closeYoutubeSyncModal();
+      });
+    }
+    if (el.youtubeSyncModal) {
+      el.youtubeSyncModal.addEventListener("click", (evt) => {
+        if (evt && evt.target === el.youtubeSyncModal) {
+          closeYoutubeSyncModal();
+        }
+      });
+    }
+    if (el.btnYoutubeSyncAll) {
+      el.btnYoutubeSyncAll.addEventListener("click", () => {
+        triggerYoutubeSyncAll();
+      });
+    }
+
     initMediaSessionHandlers();
     applyPlaybackModeUI();
     (async () => {
@@ -3274,6 +3427,7 @@
         loadYouTubeAuthPlaylists(),
         refreshTheoryProfile(),
         refreshOfflineCacheStatus(),
+        refreshYoutubeSyncStatus(),
       ]);
     })().catch(() => setStatus("サーバー接続待ち"));
   </script>
