@@ -407,8 +407,6 @@ class MpvLocalPlayer:
                         self._last_progress_mono = time.monotonic()
                     if self._position_sec > 0.3:
                         self._consecutive_errors = 0
-                        if self._current_track and self._current_track.get("video_id"):
-                            self._retried_error_vids.discard(str(self._current_track["video_id"]))
                 elif name == "duration" and isinstance(data, (int, float)) and data > 0:
                     self._duration_sec = float(data)
                 elif name == "pause" and isinstance(data, bool):
@@ -460,7 +458,7 @@ class MpvLocalPlayer:
             elif reason == "error" and station_id:
                 threading.Thread(
                     target=self._handle_error_retry,
-                    args=(gen, station_id, ended_track),
+                    args=(gen, station_id, ended_track, pos_sec),
                     daemon=True,
                     name="mpv-error-retry",
                 ).start()
@@ -652,13 +650,7 @@ class MpvLocalPlayer:
 
             if not is_local and http_headers:
                 self._apply_http_headers_to_mpv(http_headers)
-            if resume_pos is not None:
-                self._send_command(
-                    ["loadfile", target_url, "replace", f"start={resume_pos:.1f}"],
-                    wait_reply=False,
-                )
-            else:
-                self._send_command(["loadfile", target_url, "replace"], wait_reply=False)
+            self._send_command(["loadfile", target_url, "replace"], wait_reply=False)
             self._send_command(["set_property", "pause", False], wait_reply=False)
 
         self._refresh_queue_preview(station_id, exclude_track=track)
@@ -799,6 +791,7 @@ class MpvLocalPlayer:
         expected_gen: int,
         station_id: str,
         failed_track: dict[str, Any] | None,
+        last_pos: float = 0.0,
     ) -> None:
         failed_vid = str(failed_track.get("video_id") or "").strip() if failed_track else ""
         should_retry_same = False
@@ -831,12 +824,14 @@ class MpvLocalPlayer:
                     self._load_track_internal(fb_sid, fb_track, expected_gen=expected_gen)
                     return
             # Invalidate expired/403 signed URL cache and retry the same track once with force_refresh=True
+            resume_pos = max(0.0, float(last_pos or 0.0))
             self.audio_resolver.invalidate(failed_vid)
             self._load_track_internal(
                 station_id,
                 failed_track,
                 expected_gen=expected_gen,
                 force_refresh=True,
+                start_sec=(resume_pos if resume_pos > 1.0 else None),
             )
             return
 
@@ -921,6 +916,7 @@ class MpvLocalPlayer:
         with self._control_lock:
             with self._state_lock:
                 target_station = station_id or self._station_id
+                station_changed = bool(target_station and target_station != self._station_id)
                 prev_track = dict(self._current_track) if self._current_track else None
                 pos_sec = self._position_sec
                 dur_sec = self._duration_sec
@@ -932,6 +928,9 @@ class MpvLocalPlayer:
                 self._error_message = None
                 self._consecutive_errors = 0
                 self._retried_error_vids.clear()
+                if station_changed:
+                    self._station_id = target_station
+                    self._queue_preview = []
                 if ev == "BAD":
                     self._queue_preview = []
             if ev == "BAD":

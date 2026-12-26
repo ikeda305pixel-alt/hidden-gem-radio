@@ -117,15 +117,23 @@ class OfflineAudioCache:
         return None
 
     def get_cached_path(self, video_id: str | None) -> Path | None:
-        """Return absolute path to a valid cached audio file for video_id, or None."""
+        """Return absolute path to a valid cached audio file for video_id, or None (refreshes LRU mtime)."""
         clean_vid = sanitize_video_id(video_id)
         if not clean_vid:
             return None
         with self._lock:
-            return self._find_cached_file_locked(clean_vid)
+            found = self._find_cached_file_locked(clean_vid)
+            if found is not None:
+                with suppress(OSError):
+                    os.utime(found, None)
+            return found
 
     def has_cached(self, video_id: str | None) -> bool:
-        return self.get_cached_path(video_id) is not None
+        clean_vid = sanitize_video_id(video_id)
+        if not clean_vid:
+            return False
+        with self._lock:
+            return self._find_cached_file_locked(clean_vid) is not None
 
     def list_cached_video_ids(self) -> set[str]:
         """Return all valid non-empty cached video IDs (excluding `.part` files)."""

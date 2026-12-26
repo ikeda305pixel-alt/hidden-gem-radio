@@ -2842,7 +2842,7 @@
           youtube_playlist_id: state.selectedYtPlaylistId || null,
         });
         setStatus(`👍 安定MIR学習 & 保存完了 (更新 #${res?.model_updates ?? ""})`);
-        await Promise.all([refreshTheoryProfile(), loadPlaylists()]);
+        await Promise.all([refreshTheoryProfile(), loadPlaylists(), refreshYoutubeSyncStatus()]);
       } catch (_) {
         state.currentRatedGood = false;
         el.btnGood.classList.remove("rated");

@@ -497,6 +497,7 @@ class RadioRuntime:
         for s in station_list:
             if s.region_policy == "western_only":
                 self.db.purge_japanese_unheard_for_station(s.station_id)
+        self.db.purge_blocked_noise_unheard()
 
     def get_station(self, station_id: str) -> StationConfig:
         station = self.stations.get(station_id)
@@ -690,6 +691,19 @@ class RadioRuntime:
                 exclude_canonical_keys=self.known_track_keys,
             )
 
+        if candidates:
+            from src.models import is_blocked_noise_metadata
+
+            candidates = [
+                tr
+                for tr in candidates
+                if not is_blocked_noise_metadata(
+                    title=tr.title,
+                    artist=tr.artist,
+                    extra_texts=[*tr.tags],
+                )
+            ]
+
         if station.region_policy == "western_only" and candidates:
             from src.models import has_japanese_metadata, is_japanese_music_entity
 
@@ -860,11 +874,14 @@ def create_app(
     def api_youtube_sync_all() -> dict[str, Any]:
         enqueued = runtime.db.enqueue_all_existing_good_tracks(retry_failed=True)
         authed = runtime.youtube_sync_client.is_authenticated()
-        if authed and runtime.youtube_sync_worker.enabled:
-            runtime.youtube_sync_worker.trigger(reason="sync_all")
+        triggered = (
+            runtime.youtube_sync_worker.trigger(reason="sync_all", force_start=True)
+            if authed
+            else False
+        )
         status = runtime.get_youtube_sync_status()
         status["enqueued"] = enqueued
-        status["triggered"] = authed
+        status["triggered"] = triggered
         return status
 
     # --- Server-side Native mpv Remote Control Endpoints ---

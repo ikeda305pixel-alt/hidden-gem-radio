@@ -943,6 +943,41 @@ class RadioDatabase:
             )
             return len(to_remove)
 
+    def purge_blocked_noise_unheard(self) -> int:
+        """Remove blocked-noise unheard tracks from station_candidates across all stations."""
+        from src.models import is_blocked_noise_metadata
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT sc.station_id AS _sc_station_id, t.*
+                FROM station_candidates sc
+                INNER JOIN tracks t ON t.track_id = sc.track_id
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM feedback_events fe
+                    WHERE fe.station_id = sc.station_id
+                      AND fe.track_id = sc.track_id
+                )
+                """
+            ).fetchall()
+            to_remove: list[tuple[str, str]] = []
+            for row in rows:
+                tr = self._row_to_track(row)
+                if is_blocked_noise_metadata(
+                    title=tr.title,
+                    artist=tr.artist,
+                    extra_texts=[*tr.tags],
+                ):
+                    to_remove.append((str(row["_sc_station_id"]), tr.track_id))
+            if not to_remove:
+                return 0
+            conn.executemany(
+                "DELETE FROM station_candidates WHERE station_id = ? AND track_id = ?",
+                to_remove,
+            )
+            return len(to_remove)
+
     def get_audio_feature_cache(
         self,
         *,

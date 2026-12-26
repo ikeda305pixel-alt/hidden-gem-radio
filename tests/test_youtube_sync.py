@@ -209,25 +209,51 @@ def test_youtube_sync_api_status_sync_all_and_ui_elements(tmp_path: Path) -> Non
     db.upsert_track("lofi_jazz_sampling", tr)
     db.record_feedback("lofi_jazz_sampling", tr, "GOOD", 1.0, 180.0, 200.0)
 
-    client = TestClient(app)
-    st0 = client.get("/api/youtube-sync/status")
-    assert st0.status_code == 200
-    assert st0.json()["authenticated"] is True
-    assert st0.json()["pending_count"] == 0
+    with TestClient(app) as client:
+        st0 = client.get("/api/youtube-sync/status")
+        assert st0.status_code == 200
+        assert st0.json()["authenticated"] is True
+        assert st0.json()["pending_count"] == 0
 
-    sync_resp = client.post("/api/youtube-sync/sync-all")
-    assert sync_resp.status_code == 200
-    body = sync_resp.json()
-    assert body["enqueued"] == 1
-    assert body["pending_count"] == 1
-    assert body["triggered"] is True
+        # Worker thread is not started (auto_youtube_sync=False) -> force_start=False MUST return False
+        assert app.state.runtime.youtube_sync_worker.trigger(force_start=False) is False
 
-    app.state.runtime.youtube_sync_worker.run_once()
-    st1 = client.get("/api/youtube-sync/status").json()
-    assert st1["pending_count"] == 0
-    assert st1["synced_count"] == 1
-    assert st1["playlists"][0]["playlist_id"] == "PL_API_001"
-    assert st1["playlists"][0]["url"] == "https://www.youtube.com/playlist?list=PL_API_001"
+        sync_resp = client.post("/api/youtube-sync/sync-all")
+        assert sync_resp.status_code == 200
+        body = sync_resp.json()
+        assert body["enqueued"] == 1
+        assert body["triggered"] is True
+        assert (body["pending_count"] + body["synced_count"]) == 1
+
+        deadline = time.monotonic() + 2.0
+        st1 = client.get("/api/youtube-sync/status").json()
+        while st1["synced_count"] < 1 and time.monotonic() < deadline:
+            time.sleep(0.03)
+            st1 = client.get("/api/youtube-sync/status").json()
+        assert st1["pending_count"] == 0
+        assert st1["synced_count"] == 1
+        assert st1["playlists"][0]["playlist_id"] == "PL_API_001"
+        assert st1["playlists"][0]["url"] == "https://www.youtube.com/playlist?list=PL_API_001"
+
+    # Unauthenticated sync-all MUST report triggered=False
+    unauth_client = YouTubeDataSyncClient(
+        client_secret_path=tmp_path / "missing_secret.json",
+        token_path=tmp_path / "missing_token.json",
+        http_opener=fake_opener,
+    )
+    app_unauth = create_app(
+        db_path=tmp_path / "radio_unauth.db",
+        stations_path=PROJECT_ROOT / "config" / "stations.yaml",
+        model_dir=tmp_path / "models_unauth",
+        auto_dig=False,
+        auto_prefetch=False,
+        youtube_sync_client=unauth_client,
+        auto_youtube_sync=False,
+    )
+    with TestClient(app_unauth) as client_unauth:
+        res_unauth = client_unauth.post("/api/youtube-sync/sync-all")
+        assert res_unauth.status_code == 200
+        assert res_unauth.json()["triggered"] is False
 
     html = WEB_INDEX_PATH.read_text(encoding="utf-8")
     assert 'id="btnYoutubeSync"' in html
@@ -235,3 +261,49 @@ def test_youtube_sync_api_status_sync_all_and_ui_elements(tmp_path: Path) -> Non
     assert 'id="btnYoutubeSyncAll"' in html
     assert "python3 -m src.adapters.youtube_sync --auth" in html
     assert "grid-template-columns: repeat(4, minmax(0, 1fr));" in html
+    assert "refreshYoutubeSyncStatus()" in html
+
+
+def test_youtube_sync_403_quota_exceeded_is_transient_and_stops_batch(tmp_path: Path) -> None:
+    db = RadioDatabase(tmp_path / "radio_quota.db")
+    secret_path, token_path = _write_oauth_files(tmp_path, expired=False)
+    db.enqueue_youtube_sync("QUOTA_VID_01", "ukg_bass_bounce")
+    db.enqueue_youtube_sync("QUOTA_VID_02", "ukg_bass_bounce")
+
+    calls: list[str] = []
+
+    def quota_opener(req: urllib.request.Request, _timeout: float) -> tuple[int, str]:
+        calls.append(req.full_url)
+        body = json.dumps(
+            {
+                "error": {
+                    "code": 403,
+                    "message": "The request cannot be completed because you have exceeded your quota.",
+                    "errors": [{"reason": "quotaExceeded", "domain": "youtube.quota"}],
+                }
+            }
+        )
+        return 403, body
+
+    yt_client = YouTubeDataSyncClient(
+        client_secret_path=secret_path,
+        token_path=token_path,
+        http_opener=quota_opener,
+    )
+    worker = YouTubeSyncWorker(
+        db=db,
+        client=yt_client,
+        station_name_resolver=lambda sid: sid,
+        enabled=False,
+    )
+    res = worker.run_once(limit=10)
+    assert res == {"synced": 0, "retried": 1, "failed": 0}
+    # Must break early on quotaExceeded without hammering the 2nd queued item
+    assert len(calls) == 1
+    assert worker._consecutive_net_errors == 1
+    status = db.get_youtube_sync_status()
+    assert status["pending_count"] == 2
+    assert status["failed_count"] == 0
+    pending = db.get_pending_youtube_syncs(limit=10)
+    assert pending[0]["retry_count"] == 1
+    assert pending[1]["retry_count"] == 0

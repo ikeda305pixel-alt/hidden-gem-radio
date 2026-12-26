@@ -20,3 +20,10 @@ __pycache__/
 venv/
 .env
 *.log
+
+# OAuth credentials, offline audio cache, and mpv IPC socket
+data/youtube_client_secret.json
+data/youtube_token.json
+data/youtube_token.json.tmp
+data/audio_cache/
+data/mpv.sock

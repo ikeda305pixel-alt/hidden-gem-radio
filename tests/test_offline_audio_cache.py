@@ -984,3 +984,85 @@ def test_offline_failover_never_switches_to_other_station_and_retries_two_same_s
         ipc.close()
 
 
+def test_offline_cache_get_cached_path_refreshes_lru_mtime(tmp_path: Path) -> None:
+    cache_dir = tmp_path / "lru_touch"
+    chunk = b"x" * 4500
+
+    resolver = AudioStreamResolver(
+        extractor=lambda vid: CachedAudioStream(
+            video_id=vid,
+            url=f"https://cdn.example/{vid}.m4a",
+            mime_type="audio/mp4",
+        )
+    )
+    cache = OfflineAudioCache(
+        cache_dir=cache_dir,
+        audio_resolver=resolver,
+        max_mb=0.01,
+        downloader=lambda _s, part: (part.write_bytes(chunk), len(chunk))[1],
+    )
+    p_old = cache.download_track("LRU_OLD_01", station_id="s1")
+    p_new = cache.download_track("LRU_NEW_02", station_id="s1")
+    assert p_old is not None and p_new is not None
+    os.utime(p_old, (1000, 1000))
+    os.utime(p_new, (2000, 2000))
+
+    # Existence check via has_cached must NOT disturb mtime
+    assert cache.has_cached("LRU_OLD_01") is True
+    assert int(p_old.stat().st_mtime) == 1000
+
+    # Playback/serve hit via get_cached_path MUST refresh mtime -> LRU_NEW_02 becomes oldest!
+    hit = cache.get_cached_path("LRU_OLD_01")
+    assert hit is not None
+    assert hit.stat().st_mtime > 2000
+
+    p_third = cache.download_track("LRU_NEW_03", station_id="s1")
+    assert p_third is not None
+    assert cache.get_cached_path("LRU_OLD_01") is not None
+    assert cache.get_cached_path("LRU_NEW_02") is None
+    assert cache.get_cached_path("LRU_NEW_03") is not None
+
+
+def test_purge_blocked_noise_unheard_and_next_queue_all_stations(tmp_path: Path) -> None:
+    db_path = tmp_path / "radio_noise.db"
+    app = create_app(
+        db_path=db_path,
+        stations_path=PROJECT_ROOT / "config" / "stations.yaml",
+        model_dir=tmp_path / "models_noise",
+        auto_dig=False,
+        auto_prefetch=False,
+    )
+    rt = app.state.runtime
+    db: RadioDatabase = rt.db
+
+    # Non-western_only station (mixed): lofi_jazz_sampling
+    noise_tr = TrackEntity.build(
+        artist="HIMEHINA",
+        title="CARDIO DANCE FITNESS MIX",
+        video_id="NOISE_UNHEARD_1",
+        duration_seconds=180,
+        source="watch_playlist",
+    )
+    clean_tr = TrackEntity.build(
+        artist="Uyama Hiroto",
+        title="Ribbon in the Sea",
+        video_id="CLEAN_UNHEARD_1",
+        duration_seconds=210,
+        source="watch_playlist",
+    )
+    db.upsert_track("lofi_jazz_sampling", noise_tr)
+    db.upsert_track("lofi_jazz_sampling", clean_tr)
+
+    # 1. next_queue() filters blocked noise even before reload_stations() purges it
+    queued = rt.next_queue("lofi_jazz_sampling", count=5)
+    vids_queued = [q["video_id"] for q in queued]
+    assert "CLEAN_UNHEARD_1" in vids_queued
+    assert "NOISE_UNHEARD_1" not in vids_queued
+
+    # 2. reload_stations() invokes purge_blocked_noise_unheard() across all stations
+    rt.reload_stations()
+    remaining_ids = {t.video_id for t in db.get_eligible_candidates("lofi_jazz_sampling", 10_000_000)}
+    assert "CLEAN_UNHEARD_1" in remaining_ids
+    assert "NOISE_UNHEARD_1" not in remaining_ids
+
+

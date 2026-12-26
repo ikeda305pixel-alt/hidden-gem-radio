@@ -38,6 +38,7 @@ class _MockMpvIpcServer:
         self.client_sock.settimeout(0.2)
         self.server_sock.settimeout(0.2)
         self.commands: list[list[Any]] = []
+        self.invalid_commands: list[list[Any]] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._serve, daemon=True)
@@ -61,11 +62,20 @@ class _MockMpvIpcServer:
                     continue
                 msg = json.loads(line.decode("utf-8"))
                 cmd = msg.get("command") or []
+                is_invalid_loadfile = (
+                    bool(cmd)
+                    and cmd[0] == "loadfile"
+                    and len(cmd) >= 4
+                    and (isinstance(cmd[3], bool) or not isinstance(cmd[3], int))
+                )
                 with self._lock:
                     self.commands.append(cmd)
+                    if is_invalid_loadfile:
+                        self.invalid_commands.append(cmd)
                 req_id = msg.get("request_id")
                 if req_id is not None:
-                    reply = json.dumps({"error": "success", "request_id": req_id}) + "\n"
+                    err = "invalid parameter" if is_invalid_loadfile else "success"
+                    reply = json.dumps({"error": err, "request_id": req_id}) + "\n"
                     try:
                         self.server_sock.sendall(reply.encode("utf-8"))
                     except OSError:
@@ -871,11 +881,21 @@ def test_mpv_full_track_cache_resume_from_last_pos_and_single_stall_retry_cap(tm
         mock_ipc.emit_event({"event": "property-change", "name": "time-pos", "data": 97.0})
         time.sleep(0.03)
 
-        # 1st stall freeze -> reloads STALL_VID_1_v2 with start=97.0 (NOT 0:00)
+        # 1st stall freeze -> reloads STALL_VID_1_v2 with mpv 0.38+ 3-arg loadfile and seeks via file-loaded
         loads2 = mock_ipc.wait_for_loadfile_count(2, timeout=2.0)
         assert len(loads2) >= 2
         assert "STALL_VID_1_v2.m4a" in loads2[1][1]
-        assert "start=97.0" in loads2[1]
+        assert len(loads2[1]) == 3
+        assert mock_ipc.invalid_commands == []
+        mock_ipc.emit_event({"event": "file-loaded"})
+        deadline = time.monotonic() + 1.5
+        seeks = []
+        while time.monotonic() < deadline:
+            seeks = [c for c in mock_ipc.get_commands() if c and c[0] == "seek"]
+            if seeks:
+                break
+            time.sleep(0.02)
+        assert seeks and seeks[0] == ["seek", 97.0, "absolute"]
 
         # Even if playback progresses a few seconds (97s -> 103s), per-video stall retry count MUST NOT reset!
         mock_ipc.emit_event({"event": "property-change", "name": "time-pos", "data": 100.0})
@@ -886,8 +906,133 @@ def test_mpv_full_track_cache_resume_from_last_pos_and_single_stall_retry_cap(tm
         loads3 = mock_ipc.wait_for_loadfile_count(3, timeout=2.0)
         assert len(loads3) >= 3
         assert "STALL_VID_2_v1.m4a" in loads3[2][1]
+        assert len(loads3[2]) == 3
+        assert mock_ipc.invalid_commands == []
         assert resolve_counts["STALL_VID_1"] == 2
     finally:
         mpv.shutdown()
         mock_ipc.close()
+
+
+def test_mpv_038_stall_45s_seek_error_cap_and_station_switch_queue_clear(tmp_path: Path) -> None:
+    def _wait_for_seeks(ipc: _MockMpvIpcServer, expected: int, timeout: float = 1.5) -> list[list[Any]]:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            seeks = [c for c in ipc.get_commands() if c and c[0] == "seek"]
+            if len(seeks) >= expected:
+                return seeks
+            time.sleep(0.02)
+        return [c for c in ipc.get_commands() if c and c[0] == "seek"]
+
+    # Part A: 45s stall recovery via 3-arg loadfile + file-loaded seek(45.0), then 2nd stall skips
+    ipc_a = _MockMpvIpcServer()
+    counts_a: dict[str, int] = {}
+
+    def extract_a(vid: str) -> CachedAudioStream:
+        counts_a[vid] = counts_a.get(vid, 0) + 1
+        return CachedAudioStream(video_id=vid, url=f"https://audio.example.test/{vid}_v{counts_a[vid]}.m4a", mime_type="audio/mp4")
+
+    tracks_a = [
+        {"track_id": "trk_a1", "video_id": "STALL45_1", "artist": "Art 1", "title": "Song 1", "duration_seconds": 200},
+        {"track_id": "trk_a2", "video_id": "STALL45_2", "artist": "Art 2", "title": "Song 2", "duration_seconds": 200},
+    ]
+    mpv_a = MpvLocalPlayer(
+        audio_resolver=AudioStreamResolver(extractor=extract_a),
+        next_tracks_provider=lambda _s, _n, ex: [t for t in tracks_a if t["video_id"] not in ex and t["track_id"] not in ex],
+        socket_path=tmp_path / "mpv_45a.sock",
+        ipc_connector=lambda _p: ipc_a.client_sock,
+        spawn_process=False,
+        stall_timeout_sec=0.12,
+        stall_poll_interval_sec=0.03,
+    )
+    try:
+        mpv_a.play("ukg_bass_bounce", track=tracks_a[0])
+        assert len(ipc_a.wait_for_loadfile_count(1, timeout=1.5)) == 1
+        ipc_a.emit_event({"event": "property-change", "name": "time-pos", "data": 45.0})
+        time.sleep(0.03)
+
+        loads2 = ipc_a.wait_for_loadfile_count(2, timeout=2.0)
+        assert len(loads2) >= 2
+        assert "STALL45_1_v2.m4a" in loads2[1][1]
+        assert len(loads2[1]) == 3
+        assert ipc_a.invalid_commands == []
+        ipc_a.emit_event({"event": "file-loaded"})
+        seeks = _wait_for_seeks(ipc_a, 1)
+        assert seeks[0] == ["seek", 45.0, "absolute"]
+
+        loads3 = ipc_a.wait_for_loadfile_count(3, timeout=2.0)
+        assert len(loads3) >= 3
+        assert "STALL45_2_v1.m4a" in loads3[2][1]
+        assert len(loads3[2]) == 3
+        assert ipc_a.invalid_commands == []
+        assert counts_a["STALL45_1"] == 2
+    finally:
+        mpv_a.shutdown()
+        ipc_a.close()
+
+    # Part B: end-file(error) at 45s reloads once with seek(45.0); progress MUST NOT reset retry cap
+    ipc_b = _MockMpvIpcServer()
+    counts_b: dict[str, int] = {}
+
+    def extract_b(vid: str) -> CachedAudioStream:
+        counts_b[vid] = counts_b.get(vid, 0) + 1
+        return CachedAudioStream(video_id=vid, url=f"https://audio.example.test/{vid}_v{counts_b[vid]}.m4a", mime_type="audio/mp4")
+
+    tracks_b = [
+        {"track_id": "trk_b1", "video_id": "ERR45_1", "artist": "Art 1", "title": "Song 1", "duration_seconds": 200},
+        {"track_id": "trk_b2", "video_id": "ERR45_2", "artist": "Art 2", "title": "Song 2", "duration_seconds": 200},
+    ]
+
+    def provider_b(station_id: str, _n: int, ex: set[str]) -> list[dict[str, Any]]:
+        if station_id == "other_station":
+            return [{"track_id": "trk_other", "video_id": "OTHER_1", "artist": "Other", "title": "Other Song", "duration_seconds": 180}]
+        return [t for t in tracks_b if t["video_id"] not in ex and t["track_id"] not in ex]
+
+    mpv_b = MpvLocalPlayer(
+        audio_resolver=AudioStreamResolver(extractor=extract_b),
+        next_tracks_provider=provider_b,
+        socket_path=tmp_path / "mpv_45b.sock",
+        ipc_connector=lambda _p: ipc_b.client_sock,
+        spawn_process=False,
+        stall_timeout_sec=30.0,
+    )
+    try:
+        mpv_b.play("ukg_bass_bounce", track=tracks_b[0])
+        assert len(ipc_b.wait_for_loadfile_count(1, timeout=1.5)) == 1
+        ipc_b.emit_event({"event": "property-change", "name": "time-pos", "data": 45.0})
+        time.sleep(0.03)
+
+        # 1st end-file(error) -> reloads ERR45_1 once and seeks back to 45.0s
+        ipc_b.emit_event({"event": "end-file", "reason": "error"})
+        loads2 = ipc_b.wait_for_loadfile_count(2, timeout=1.5)
+        assert len(loads2) >= 2
+        assert "ERR45_1_v2.m4a" in loads2[1][1]
+        assert len(loads2[1]) == 3
+        assert ipc_b.invalid_commands == []
+        ipc_b.emit_event({"event": "file-loaded"})
+        seeks = _wait_for_seeks(ipc_b, 1)
+        assert seeks[0] == ["seek", 45.0, "absolute"]
+
+        # Playback progresses to 50.0s -> retry cap MUST NOT be reset
+        ipc_b.emit_event({"event": "property-change", "name": "time-pos", "data": 50.0})
+        time.sleep(0.03)
+
+        # 2nd end-file(error) -> immediately skips to ERR45_2 (no 3rd ERR45_1 load)
+        ipc_b.emit_event({"event": "end-file", "reason": "error"})
+        loads3 = ipc_b.wait_for_loadfile_count(3, timeout=1.5)
+        assert len(loads3) >= 3
+        assert "ERR45_2_v1.m4a" in loads3[2][1]
+        assert counts_b["ERR45_1"] == 2
+        assert ipc_b.invalid_commands == []
+
+        # Part C: next_track with different station_id clears stale queue preview
+        with mpv_b._state_lock:
+            mpv_b._queue_preview = [{"track_id": "stale", "video_id": "STALE_1"}]
+        seen_other = mpv_b.next_track(station_id="other_station")
+        assert seen_other["station_id"] == "other_station"
+        assert all(item.get("video_id") != "STALE_1" for item in seen_other.get("queue_preview", []))
+    finally:
+        mpv_b.shutdown()
+        ipc_b.close()
+
 

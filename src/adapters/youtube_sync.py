@@ -45,10 +45,14 @@ class YouTubeSyncAPIError(RuntimeError):
     def __init__(self, status_code: int, body: str, *, transient: bool | None = None) -> None:
         self.status_code = int(status_code)
         self.body = str(body or "")
+        body_low = self.body.lower()
+        is_quota_403 = self.status_code == 403 and any(
+            marker in body_low for marker in ("quotaexceeded", "ratelimitexceeded", "userratelimitexceeded")
+        )
         self.transient = (
             bool(transient)
             if transient is not None
-            else (self.status_code == 429 or self.status_code >= 500)
+            else (self.status_code == 429 or self.status_code >= 500 or is_quota_403)
         )
         super().__init__(f"YouTube API HTTP {self.status_code}: {self.body[:240]}")
 
@@ -378,12 +382,26 @@ class YouTubeSyncWorker:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._thread_lock = threading.Lock()
         self._consecutive_net_errors = 0
         self._run_lock = threading.Lock()
 
-    def trigger(self, reason: str = "good") -> None:
+    def trigger(self, reason: str = "good", *, force_start: bool = False) -> bool:
+        """Wake sync worker (optionally starting its daemon thread). Returns True only if woken."""
         _ = reason
+        if not self.client.is_authenticated():
+            return False
+        with self._thread_lock:
+            if self._thread is None or not self._thread.is_alive():
+                if not force_start:
+                    return False
+                self._stop.clear()
+                self._wake.set()
+                self._thread = threading.Thread(target=self._loop, daemon=True, name="yt-sync-worker")
+                self._thread.start()
+                return True
         self._wake.set()
+        return True
 
     def run_once(self, limit: int = 20) -> dict[str, int]:
         """Process pending sync queue items once (serially). Stops early on transient network errors."""
@@ -430,11 +448,12 @@ class YouTubeSyncWorker:
     def start(self) -> None:
         if not self.enabled:
             return
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, daemon=True, name="yt-sync-worker")
-        self._thread.start()
+        with self._thread_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._loop, daemon=True, name="yt-sync-worker")
+            self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
