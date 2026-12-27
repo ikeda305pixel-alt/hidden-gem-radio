@@ -1055,7 +1055,11 @@
       renderQueue();
       updateAudioProgressUI(lpState.position_sec || 0, lpState.duration_sec || incomingTrack?.duration_seconds || 0);
       if (lpState.stopped || !lpState.active) {
-        setStatus(lpState.error_message ? `停止中: ${lpState.error_message}` : "停止中");
+        if (lpState.last_stop_reason === "audio_output_disconnected") {
+          setStatus("🔇 オーディオ切断を検知して停止しました");
+        } else {
+          setStatus(lpState.error_message ? `停止中: ${lpState.error_message}` : "停止中");
+        }
       } else if (lpState.paused) {
         setStatus("一時停止中（Termux直再生）");
       } else {
@@ -2538,7 +2542,7 @@
       }
     }
 
-    async function handleHardStop() {
+    async function handleHardStop(reason = null) {
       state.userStopped = true;
       state.localControlEpoch += 1;
       clearRetryTimer();
@@ -2546,12 +2550,23 @@
       stopPlayerSafely();
       if (isMpvModeActive()) {
         try {
-          const lp = await fetchJson("/api/local-player/stop", { method: "POST" }, 5000);
+          const reqInit = reason
+            ? {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ reason }),
+              }
+            : { method: "POST" };
+          const lp = await fetchJson("/api/local-player/stop", reqInit, 5000);
           syncFromLocalPlayerState(lp);
           return;
         } catch (_) {}
       }
-      setStatus("停止中");
+      setStatus(
+        reason === "audio_output_disconnected"
+          ? "🔇 オーディオ切断を検知して停止しました"
+          : "停止中"
+      );
       updatePlayMuteButton();
     }
 
@@ -3417,7 +3432,114 @@
       });
     }
 
+    function isAnyPlaybackActive() {
+      if (isMpvModeActive()) {
+        const lp = state.localPlayerState;
+        return Boolean(lp && lp.active && !lp.stopped && !lp.paused);
+      }
+      if (state.userStopped) return false;
+      if (isAudioModeActive()) {
+        return Boolean(
+          el.nativeAudioPlayer &&
+          !el.nativeAudioPlayer.paused &&
+          !el.nativeAudioPlayer.ended
+        );
+      }
+      try {
+        if (state.player && typeof state.player.getPlayerState === "function") {
+          return state.player.getPlayerState() === 1;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function initAudioOutputDisconnectGuard() {
+      if (
+        typeof navigator === "undefined" ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.enumerateDevices !== "function"
+      ) {
+        return;
+      }
+
+      const externalLabelRe =
+        /bluetooth|a2dp|headset|headphone|earphone|airpods|buds|usb|car|aux|hdmi|hands-free/i;
+      const internalOnlyRe =
+        /^(?:speaker|internal speaker|built-in speaker|earpiece|phone speaker)$/i;
+
+      let initialized = false;
+      let prevHasExternal = false;
+      let prevOutputCount = 0;
+      let prevExternalIds = new Set();
+
+      const inspectOutputs = (devices) => {
+        const list = Array.isArray(devices) ? devices : [];
+        const outputs = list.filter((d) => d && d.kind === "audiooutput");
+        const nonDefaultIds = new Set();
+        const externalIds = new Set();
+        let hasExternalLabel = false;
+        for (const dev of outputs) {
+          const id = String(dev.deviceId || "");
+          const label = String(dev.label || "").trim();
+          if (id && id !== "default" && id !== "communications") {
+            nonDefaultIds.add(id);
+          }
+          if (label && externalLabelRe.test(label) && !internalOnlyRe.test(label)) {
+            hasExternalLabel = true;
+            if (id) externalIds.add(id);
+          }
+        }
+        const outputCount = nonDefaultIds.size || outputs.length;
+        const hasExternal = hasExternalLabel || nonDefaultIds.size >= 2;
+        return { hasExternal, outputCount, externalIds };
+      };
+
+      const checkDevices = async (isChangeEvent) => {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const cur = inspectOutputs(devices);
+          if (!initialized || !isChangeEvent) {
+            initialized = true;
+            prevHasExternal = cur.hasExternal;
+            prevOutputCount = cur.outputCount;
+            prevExternalIds = cur.externalIds;
+            return;
+          }
+          let externalDisappeared = false;
+          if (prevHasExternal) {
+            if (!cur.hasExternal) {
+              externalDisappeared = true;
+            } else if (cur.outputCount < prevOutputCount && prevExternalIds.size > 0) {
+              for (const oldId of prevExternalIds) {
+                if (!cur.externalIds.has(oldId)) {
+                  externalDisappeared = true;
+                  break;
+                }
+              }
+            } else if (prevOutputCount >= 2 && cur.outputCount <= 1) {
+              externalDisappeared = true;
+            }
+          }
+          prevHasExternal = cur.hasExternal;
+          prevOutputCount = cur.outputCount;
+          prevExternalIds = cur.externalIds;
+
+          if (externalDisappeared && isAnyPlaybackActive()) {
+            await handleHardStop("audio_output_disconnected");
+          }
+        } catch (_) {}
+      };
+
+      checkDevices(false);
+      if (typeof navigator.mediaDevices.addEventListener === "function") {
+        navigator.mediaDevices.addEventListener("devicechange", () => {
+          checkDevices(true);
+        });
+      }
+    }
+
     initMediaSessionHandlers();
+    initAudioOutputDisconnectGuard();
     applyPlaybackModeUI();
     (async () => {
       await loadServerCapabilities();

@@ -136,6 +136,7 @@ class MpvLocalPlayer:
         self._last_observed_pos: float = -1.0
         self._stall_triggered_gen: int = -1
         self._error_message: str | None = None
+        self._last_stop_reason: str | None = None
         self._shutdown_called = False
 
         atexit.register(self.shutdown)
@@ -160,6 +161,7 @@ class MpvLocalPlayer:
                 "duration_sec": round(float(self._duration_sec), 2),
                 "queue_preview": [dict(t) for t in self._queue_preview[:5]],
                 "error_message": self._error_message,
+                "last_stop_reason": self._last_stop_reason,
             }
 
     def _build_mpv_spawn_cmd(self) -> list[str]:
@@ -858,6 +860,7 @@ class MpvLocalPlayer:
             self._active = True
             self._paused = False
             self._error_message = None
+            self._last_stop_reason = None
             self._consecutive_errors = 0
             self._retried_error_vids.clear()
             self._stall_retries_by_video.clear()
@@ -874,7 +877,7 @@ class MpvLocalPlayer:
             self._load_track_internal(station_id, target, expected_gen=op_gen)
         return self.get_state()
 
-    def stop(self) -> dict[str, Any]:
+    def stop(self, *, reason: str | None = None) -> dict[str, Any]:
         """Hard stop: silence mpv and lock out autonomous EOF/error transitions until explicit play()."""
         with self._control_lock:
             with self._state_lock:
@@ -882,6 +885,7 @@ class MpvLocalPlayer:
                 self._active = False
                 self._paused = False
                 self._error_message = None
+                self._last_stop_reason = (str(reason).strip() or None) if reason is not None else None
                 self._load_generation += 1
                 self._position_sec = 0.0
             self._send_command(["stop"], wait_reply=False)
@@ -906,6 +910,7 @@ class MpvLocalPlayer:
                 self._paused = not self._paused
                 new_paused = self._paused
                 if not new_paused:
+                    self._last_stop_reason = None
                     self._last_progress_mono = time.monotonic()
             self._send_command(["set_property", "pause", new_paused], wait_reply=False)
         return self.get_state()
@@ -926,6 +931,7 @@ class MpvLocalPlayer:
                 self._active = bool(target_station)
                 self._paused = False
                 self._error_message = None
+                self._last_stop_reason = None
                 self._consecutive_errors = 0
                 self._retried_error_vids.clear()
                 if station_changed:

@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from src.adapters.audio_cache import OfflineAudioCache, OfflinePrefetchWorker
+from src.adapters.audio_output_guard import AudioOutputGuard
 from src.adapters.audio_stream import AudioStreamResolver
 from src.adapters.deezer import DeezerClient
 from src.adapters.mpv_player import MpvLocalPlayer
@@ -135,6 +136,10 @@ class LocalPlayerMuteRequest(BaseModel):
     muted: bool | None = None
 
 
+class LocalPlayerStopRequest(BaseModel):
+    reason: str | None = None
+
+
 class OfflinePrefetchRequest(BaseModel):
     station_id: str | None = None
 
@@ -157,6 +162,8 @@ class RadioRuntime:
         auto_prefetch: bool | None = None,
         youtube_sync_client: YouTubeDataSyncClient | None = None,
         auto_youtube_sync: bool | None = None,
+        audio_output_guard: AudioOutputGuard | None = None,
+        auto_audio_guard: bool | None = None,
     ) -> None:
         self.stations_path = Path(stations_path)
         self.model_dir = Path(model_dir)
@@ -216,6 +223,12 @@ class RadioRuntime:
                 api_base_url=f"http://127.0.0.1:{port}",
             )
 
+        self.audio_output_guard = audio_output_guard or AudioOutputGuard(
+            is_playing_provider=self._is_mpv_playing,
+            on_disconnect=lambda reason: self.mpv_player.stop(reason=reason),
+            enabled=auto_audio_guard,
+        )
+
         self.prefetch_worker = OfflinePrefetchWorker(
             self.audio_cache,
             plan_provider=self.build_offline_prefetch_plan,
@@ -235,6 +248,10 @@ class RadioRuntime:
             station_name_resolver=lambda sid: self.stations[sid].name if sid in self.stations else sid,
             enabled=(bool(auto_dig) if auto_youtube_sync is None else bool(auto_youtube_sync)),
         )
+
+    def _is_mpv_playing(self) -> bool:
+        st = self.mpv_player.get_state()
+        return bool(st.get("active") and not st.get("stopped") and not st.get("paused"))
 
     def get_youtube_sync_status(self) -> dict[str, Any]:
         status = self.db.get_youtube_sync_status()
@@ -805,6 +822,8 @@ def create_app(
     auto_prefetch: bool | None = None,
     youtube_sync_client: YouTubeDataSyncClient | None = None,
     auto_youtube_sync: bool | None = None,
+    audio_output_guard: AudioOutputGuard | None = None,
+    auto_audio_guard: bool | None = None,
 ) -> FastAPI:
     """Create configured FastAPI application."""
     runtime = RadioRuntime(
@@ -821,6 +840,8 @@ def create_app(
         auto_prefetch=auto_prefetch,
         youtube_sync_client=youtube_sync_client,
         auto_youtube_sync=auto_youtube_sync,
+        audio_output_guard=audio_output_guard,
+        auto_audio_guard=auto_audio_guard,
     )
 
     @asynccontextmanager
@@ -829,9 +850,11 @@ def create_app(
             runtime.prefetch_worker.start()
         if runtime.youtube_sync_worker.enabled:
             runtime.youtube_sync_worker.start()
+        runtime.audio_output_guard.start()
         try:
             yield
         finally:
+            runtime.audio_output_guard.stop()
             runtime.youtube_sync_worker.stop()
             runtime.prefetch_worker.stop()
             runtime.mpv_player.shutdown()
@@ -852,6 +875,8 @@ def create_app(
             "station_count": len(runtime.stations),
             "audio_stream_available": runtime.audio_resolver.is_available(),
             "mpv_available": runtime.mpv_player.is_available(),
+            "audio_disconnect_guard_enabled": runtime.audio_output_guard.enabled,
+            "audio_disconnect_guard_backend": runtime.audio_output_guard.backend_name,
         }
 
     # --- Offline Audio Buffer API ---
@@ -914,7 +939,9 @@ def create_app(
         runtime._touch_station_access(sid)
         if runtime.prefetch_worker.enabled:
             runtime.prefetch_worker.trigger(reason="play", station_id=sid)
-        return runtime.mpv_player.play(sid, track=body.track)
+        state = runtime.mpv_player.play(sid, track=body.track)
+        runtime.audio_output_guard.notify_playback_started()
+        return state
 
     @app.post("/api/local-player/toggle")
     def api_local_player_toggle(req: LocalPlayerToggleRequest | None = None) -> dict[str, Any]:
@@ -926,11 +953,14 @@ def create_app(
             runtime._touch_station_access(sid)
             if runtime.prefetch_worker.enabled:
                 runtime.prefetch_worker.trigger(reason="toggle", station_id=sid)
-        return runtime.mpv_player.toggle_pause(station_id=sid)
+        state = runtime.mpv_player.toggle_pause(station_id=sid)
+        if state.get("active") and not state.get("stopped") and not state.get("paused"):
+            runtime.audio_output_guard.notify_playback_started()
+        return state
 
     @app.post("/api/local-player/stop")
-    def api_local_player_stop() -> dict[str, Any]:
-        return runtime.mpv_player.stop()
+    def api_local_player_stop(req: LocalPlayerStopRequest | None = None) -> dict[str, Any]:
+        return runtime.mpv_player.stop(reason=(req.reason if req else None))
 
     @app.post("/api/local-player/next")
     def api_local_player_next(req: LocalPlayerNextRequest | None = None) -> dict[str, Any]:
@@ -942,7 +972,10 @@ def create_app(
             runtime._touch_station_access(sid)
             if runtime.prefetch_worker.enabled:
                 runtime.prefetch_worker.trigger(reason="next", station_id=sid)
-        return runtime.mpv_player.next_track(event_type=body.event_type, station_id=sid)
+        state = runtime.mpv_player.next_track(event_type=body.event_type, station_id=sid)
+        if state.get("active") and not state.get("stopped") and not state.get("paused"):
+            runtime.audio_output_guard.notify_playback_started()
+        return state
 
     @app.post("/api/local-player/seek")
     def api_local_player_seek(req: LocalPlayerSeekRequest) -> dict[str, Any]:
