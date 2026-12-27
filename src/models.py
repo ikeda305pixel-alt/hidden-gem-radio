@@ -317,17 +317,34 @@ def is_blocked_noise_metadata(
     return False
 
 
+def _normalize_mc_text(raw: str) -> str:
+    """Normalize NFKC and curly apostrophes to ASCII apostrophe for modern-country matching."""
+    norm = unicodedata.normalize("NFKC", str(raw or ""))
+    return norm.replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'").replace("`", "'")
+
+
 _MODERN_COUNTRY_NATIVE_ARTISTS_RE = re.compile(
     r"\b(?:shaboozey|blanco\s+brown|morgan\s+wallen|kane\s+brown|dasha|breland|"
     r"florida\s+georgia\s+line|walker\s+hayes|sam\s+hunt|bailey\s+zimmerman|"
     r"luke\s+combs|luke\s+bryan|thomas\s+rhett|jordan\s+davis|koe\s+wetzel|"
     r"mitchell\s+tenpenny|dustin\s+lynch|jelly\s+roll|billy\s+ray\s+cyrus|"
-    r"zach\s+bryan|lainey\s+wilson|dan\s*(?:\+|and)\s*shay|old\s+dominion|"
-    r"hardy|ernest|russell\s+dickerson|midland|thomas\s+wesley|"
+    r"zach\s+bryan|lainey\s+wilson|dan\s*(?:\+|&|and)\s*shay|old\s+dominion|"
+    r"russell\s+dickerson|thomas\s+wesley|"
     r"kelsea\s+ballerini|megan\s+moroney|nate\s+smith|jason\s+aldean|"
     r"keith\s+urban|chris\s+stapleton|upchurch|yelawolf|bigxthaplug)\b",
     re.IGNORECASE,
 )
+_MODERN_COUNTRY_EXACT_CREDIT_ARTISTS: frozenset[str] = frozenset({"hardy", "ernest"})
+_MIDLAND_COUNTRY_TITLE_RE = re.compile(
+    r"\b(?:drinkin'?\s+problem|burn\s+out|mr\.?\s+lonely|cheatin'?\s+songs|"
+    r"fourteen\s+gears|adios\s+cowboy|make\s+a\s+little|longneck\s+way\s+to\s+go)\b",
+    re.IGNORECASE,
+)
+_TITLE_FEAT_STRICT_RE = re.compile(
+    r"\b(?:feat\.?|ft\.?|featuring)\s+([^\)\]\|\-–—]+)|[\(\[]\s*with\s+([^\)\]]+)",
+    re.IGNORECASE,
+)
+_TITLE_WITH_RE = re.compile(r"\bwith\s+([^\)\]\|\-–—]+)", re.IGNORECASE)
 _MODERN_COUNTRY_ARTIST_TITLE_PAIRS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
     # Core 6 priority tracks (artist + title strictly required)
     (re.compile(r"\b(?:pitbull|kesha|ke\$ha)\b", re.IGNORECASE), re.compile(r"\btimber\b", re.IGNORECASE)),
@@ -361,11 +378,14 @@ _MODERN_COUNTRY_ARTIST_TITLE_PAIRS: tuple[tuple[re.Pattern[str], re.Pattern[str]
     ),
 )
 _MODERN_COUNTRY_ANCHOR_KW_RE = re.compile(
-    r"\b(?:country|nashville|banjo|honky|cowboy|rodeo|"
-    r"country\s*edm|country\s*trap|country\s*rap|country\s*pop|"
+    r"\b(?:nashville|banjo|"
+    r"modern\s+country|contemporary\s+country|new\s+country|outlaw\s+country|"
+    r"country\s*edm|country\s*trap|country\s*rap|country\s*pop|country\s*rock|"
+    r"country\s*crossover|country\s*fusion|country\s*remix|country\s*dance|"
     r"bro-?\s*country|hick-?\s*hop|trailer\s*trap|thomas\s+wesley|f-?1\s+trillion)\b",
     re.IGNORECASE,
 )
+_MODERN_COUNTRY_TAG_KW_RE = re.compile(r"\bcountry\b", re.IGNORECASE)
 _PURE_EDM_DRIFT_ARTISTS_RE = re.compile(
     r"\b(?:martin\s+garrix|alan\s+walker|calvin\s+harris|david\s+guetta|tiesto|tiësto|"
     r"hardwell|armin\s+van\s+buuren|kygo|zedd|skrillex|steve\s+aoki|r3hab|alok|"
@@ -394,21 +414,45 @@ def has_modern_country_anchor(
     extra_texts: list[str] | tuple[str, ...] | None = None,
 ) -> bool:
     """Return True strictly if track metadata carries verified modern-country fusion evidence."""
-    norm_title = unicodedata.normalize("NFKC", str(title or ""))
-    norm_artist = unicodedata.normalize("NFKC", str(artist or ""))
-    norm_channel = unicodedata.normalize("NFKC", str(channel or ""))
+    norm_title = _normalize_mc_text(title)
+    norm_artist = _normalize_mc_text(artist)
+    norm_channel = _normalize_mc_text(channel)
     if _MODERN_COUNTRY_NATIVE_ARTISTS_RE.search(norm_artist) or _MODERN_COUNTRY_NATIVE_ARTISTS_RE.search(norm_channel):
         return True
+    artist_credits = set(split_artist_credits(norm_artist))
+    if artist_credits & _MODERN_COUNTRY_EXACT_CREDIT_ARTISTS:
+        return True
+    if "midland" in artist_credits and norm_title and _MIDLAND_COUNTRY_TITLE_RE.search(norm_title):
+        return True
+    if norm_title:
+        for match in _TITLE_FEAT_STRICT_RE.finditer(norm_title):
+            seg = (match.group(1) or match.group(2) or "").strip()
+            if not seg:
+                continue
+            if _MODERN_COUNTRY_NATIVE_ARTISTS_RE.search(seg):
+                return True
+            seg_credits = set(split_artist_credits(seg))
+            if seg_credits & _MODERN_COUNTRY_EXACT_CREDIT_ARTISTS:
+                return True
+        for match in _TITLE_WITH_RE.finditer(norm_title):
+            seg = (match.group(1) or "").strip()
+            if seg and _MODERN_COUNTRY_NATIVE_ARTISTS_RE.search(seg):
+                return True
     artist_channel = f"{norm_artist} {norm_channel}".strip()
     if artist_channel and norm_title:
         for art_re, title_re in _MODERN_COUNTRY_ARTIST_TITLE_PAIRS:
             if art_re.search(artist_channel) and title_re.search(norm_title):
                 return True
-    kw_fields = [norm_title, norm_channel, *(tags or ()), *(extra_texts or ())]
-    for raw in kw_fields:
+    for raw_tag in tags or ():
+        if not raw_tag:
+            continue
+        norm_tag = _normalize_mc_text(str(raw_tag)).strip()
+        if _MODERN_COUNTRY_TAG_KW_RE.search(norm_tag) or _MODERN_COUNTRY_ANCHOR_KW_RE.search(norm_tag):
+            return True
+    for raw in [norm_title, norm_channel, *(extra_texts or ())]:
         if not raw:
             continue
-        norm = unicodedata.normalize("NFKC", str(raw))
+        norm = _normalize_mc_text(str(raw))
         if _MODERN_COUNTRY_ANCHOR_KW_RE.search(norm):
             return True
     return False

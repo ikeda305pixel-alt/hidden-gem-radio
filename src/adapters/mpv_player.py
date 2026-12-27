@@ -624,6 +624,7 @@ class MpvLocalPlayer:
                     self._paused = False
                     self._station_id = station_id
                     self._load_generation += 1
+                    self._last_stop_reason = None
                     self._error_message = "再生URLの取得に失敗し、現在局のオフライン在庫もありません"
                 self._send_command(["stop"], wait_reply=False)
             logger.warning(
@@ -762,6 +763,7 @@ class MpvLocalPlayer:
                     logger.warning("mpv hit %d consecutive stall/errors; stopping safely", self._consecutive_errors)
                     self._active = False
                     self._user_stopped = True
+                    self._last_stop_reason = None
                     self._error_message = "再生エラーが続いたため停止しました（通信状態を確認してください）"
                     return
 
@@ -809,6 +811,7 @@ class MpvLocalPlayer:
                     logger.warning("mpv hit %d consecutive errors; stopping safely", self._consecutive_errors)
                     self._active = False
                     self._user_stopped = True
+                    self._last_stop_reason = None
                     self._error_message = "再生エラーが続いたため停止しました（通信状態を確認してください）"
                     return
 

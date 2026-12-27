@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -24,6 +25,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 DISCONNECT_STOP_REASON = "audio_output_disconnected"
+DEFAULT_POLL_INTERVAL_SEC = 0.4
 TERMUX_API_INSTALL_HINT = (
     "外部オーディオ切断時の自動停止を使うには pkg install termux-api と Termux:API アプリが必要です"
 )
@@ -240,6 +242,33 @@ def _default_run_command(cmd: list[str], timeout_sec: float) -> tuple[int, str]:
     return int(proc.returncode), proc.stdout or ""
 
 
+def resolve_audio_guard_poll_interval(env: Mapping[str, str] | None = None) -> float:
+    """Resolve poll interval from AUDIO_GUARD_POLL_SEC env var, falling back safely to 0.4s."""
+    source = os.environ if env is None else env
+    raw = str(source.get("AUDIO_GUARD_POLL_SEC", "")).strip()
+    if not raw:
+        return DEFAULT_POLL_INTERVAL_SEC
+    try:
+        val = float(raw)
+    except ValueError:
+        return DEFAULT_POLL_INTERVAL_SEC
+    if not math.isfinite(val) or val <= 0:
+        return DEFAULT_POLL_INTERVAL_SEC
+    return max(0.05, val)
+
+
+def _normalize_poll_interval(poll_interval_sec: float | None) -> float:
+    if poll_interval_sec is None:
+        return resolve_audio_guard_poll_interval()
+    try:
+        val = float(poll_interval_sec)
+    except (TypeError, ValueError):
+        return DEFAULT_POLL_INTERVAL_SEC
+    if not math.isfinite(val) or val <= 0:
+        return DEFAULT_POLL_INTERVAL_SEC
+    return max(0.05, val)
+
+
 class AudioOutputGuard:
     """Lightweight edge-triggered watcher stopping playback on external audio disconnect."""
 
@@ -249,7 +278,7 @@ class AudioOutputGuard:
         is_playing_provider: Callable[[], bool],
         on_disconnect: Callable[[str], Any],
         enabled: bool | None = None,
-        poll_interval_sec: float = 0.8,
+        poll_interval_sec: float | None = None,
         command_timeout_sec: float = 1.5,
         which_fn: Callable[[str], str | None] = shutil.which,
         runner_fn: Callable[[list[str], float], tuple[int, str]] | None = None,
@@ -258,7 +287,7 @@ class AudioOutputGuard:
         self._is_playing_provider = is_playing_provider
         self._on_disconnect = on_disconnect
         self.enabled = is_audio_disconnect_guard_enabled() if enabled is None else bool(enabled)
-        self.poll_interval_sec = max(0.05, float(poll_interval_sec))
+        self.poll_interval_sec = _normalize_poll_interval(poll_interval_sec)
         self.command_timeout_sec = max(0.1, float(command_timeout_sec))
         self._which = which_fn
         self._runner = runner_fn or _default_run_command

@@ -311,3 +311,93 @@ def test_web_ui_contains_devicechange_guard_and_executes_cleanly() -> None:
     js = "\n".join(re.findall(r"<script(?![^>]*src=)[^>]*>(.*?)</script>", html, re.DOTALL))
     proc = subprocess.run(["node", "--check", "-"], input=js, text=True, capture_output=True, check=False)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_audio_guard_poll_interval_default_and_env_override(monkeypatch: Any) -> None:
+    from src.adapters.audio_output_guard import (
+        DEFAULT_POLL_INTERVAL_SEC,
+        resolve_audio_guard_poll_interval,
+    )
+
+    monkeypatch.delenv("AUDIO_GUARD_POLL_SEC", raising=False)
+    guard_default = AudioOutputGuard(is_playing_provider=lambda: False, on_disconnect=lambda _r: None)
+    assert DEFAULT_POLL_INTERVAL_SEC == 0.4
+    assert guard_default.poll_interval_sec == 0.4
+    assert resolve_audio_guard_poll_interval({}) == 0.4
+
+    monkeypatch.setenv("AUDIO_GUARD_POLL_SEC", "0.25")
+    guard_custom = AudioOutputGuard(is_playing_provider=lambda: False, on_disconnect=lambda _r: None)
+    assert guard_custom.poll_interval_sec == 0.25
+
+    for bad in ("", "abc", "0", "-1.5", "nan", "inf"):
+        monkeypatch.setenv("AUDIO_GUARD_POLL_SEC", bad)
+        assert resolve_audio_guard_poll_interval() == 0.4
+
+
+def test_mpv_error_auto_stops_clear_last_stop_reason(tmp_path: Path) -> None:
+    from src.adapters.mpv_player import MAX_CONSECUTIVE_MPV_ERRORS
+
+    player, _commands = _make_mock_mpv(tmp_path)
+
+    # 1. Stream resolution failure stop clears prior disconnect reason
+    player.stop(reason=DISCONNECT_STOP_REASON)
+    assert player.get_state()["last_stop_reason"] == DISCONNECT_STOP_REASON
+
+    class _FailingResolver:
+        def is_available(self) -> bool:
+            return True
+
+        def invalidate(self, _video_id: str) -> None:
+            return None
+
+        def resolve(self, _video_id: str, *, force_refresh: bool = False) -> CachedAudioStream:
+            raise RuntimeError("offline")
+
+    player.audio_resolver = _FailingResolver()  # type: ignore[assignment]
+    player._active = True
+    player._user_stopped = False
+    player._last_stop_reason = DISCONNECT_STOP_REASON
+    gen = player._load_generation
+    assert (
+        player._load_track_internal(
+            "s1",
+            {"track_id": "t1", "video_id": "fail1234567", "artist": "A", "title": "T"},
+            expected_gen=gen,
+        )
+        is False
+    )
+    assert player.get_state()["stopped"] is True
+    assert player.get_state()["last_stop_reason"] is None
+
+    # 2. Stall recovery consecutive-error stop clears last_stop_reason
+    player._active = True
+    player._user_stopped = False
+    player._paused = False
+    player._last_stop_reason = DISCONNECT_STOP_REASON
+    player._consecutive_errors = MAX_CONSECUTIVE_MPV_ERRORS - 1
+    player._stall_retries_by_video["stallvid12"] = 1
+    player._handle_stall_recovery(
+        player._load_generation,
+        "s1",
+        {"track_id": "t2", "video_id": "stallvid12", "artist": "A", "title": "T"},
+        12.0,
+    )
+    assert player.get_state()["stopped"] is True
+    assert player.get_state()["last_stop_reason"] is None
+
+    # 3. Error retry consecutive-error stop clears last_stop_reason
+    player._active = True
+    player._user_stopped = False
+    player._paused = False
+    player._last_stop_reason = DISCONNECT_STOP_REASON
+    player._consecutive_errors = MAX_CONSECUTIVE_MPV_ERRORS - 1
+    player._retried_error_vids.add("errvid1234")
+    player._handle_error_retry(
+        player._load_generation,
+        "s1",
+        {"track_id": "t3", "video_id": "errvid1234", "artist": "A", "title": "T"},
+        5.0,
+    )
+    assert player.get_state()["stopped"] is True
+    assert player.get_state()["last_stop_reason"] is None
+

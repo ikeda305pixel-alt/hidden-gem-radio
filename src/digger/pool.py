@@ -147,34 +147,42 @@ class CandidatePoolDigger:
 
         is_mc_cross = station.station_id == "modern_country_crossover"
         _non_native_mc = frozenset(
-            {"avicii", "pitbull", "vigiland", "marshmello", "diplo", "post malone", "lil nas x", "bebe rexha", "nelly"}
+            {
+                "avicii", "pitbull", "vigiland", "marshmello", "diplo",
+                "post malone", "lil nas x", "bebe rexha", "nelly", "kesha", "ke$ha", "ke ha",
+            }
         )
 
-        def _add(artist: str, title: str, label: str, arch: str | None) -> None:
+        def _add(artist: str, title: str, label: str, arch: str | None) -> bool:
             a = artist.strip()
             t = title.strip()
             if not a:
-                return
+                return False
             if is_mc_cross:
                 credits = split_artist_credits(a)
                 primary = credits[0] if credits else normalize_artist(a)
                 if primary in _non_native_mc:
-                    return
+                    return False
             k = (a.lower(), t.lower())
             if k in seen_keys:
-                return
+                return False
             seen_keys.add(k)
             plan.append((a, t, label.strip() or a, arch))
+            return True
 
         # 1. Highest-weight YouTube watch history seeds for this station
+        accepted_weighted = 0
         for item in sorted(
             station.weighted_seeds,
             key=lambda x: float(x.get("weight", 0.0)),
             reverse=True,
-        )[:4]:
+        ):
             w_artist = str(item.get("artist") or "").strip()
             w_title = str(item.get("top_title") or item.get("title") or "").strip()
-            _add(w_artist, w_title, w_artist, default_arch)
+            if _add(w_artist, w_title, w_artist, default_arch):
+                accepted_weighted += 1
+                if accepted_weighted >= 4:
+                    break
 
         # 2. Curated Spotify anchor tracks (2-pass primary-artist diversification so 1 artist never monopolizes [:6])
         chosen_anchors: list[tuple[int, str, str]] = []

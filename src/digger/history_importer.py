@@ -343,7 +343,7 @@ _MODERN_COUNTRY_CROSSOVER_TRACKS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 _MODERN_COUNTRY_PRIORITY_ARTISTS: frozenset[str] = frozenset(
     {
-        "vigiland", "blanco brown", "shaboozey", "morgan wallen", "kane brown",
+        "blanco brown", "shaboozey", "morgan wallen", "kane brown",
         "dasha", "florida georgia line", "breland", "billy ray cyrus",
     }
 )
@@ -359,7 +359,7 @@ _MODERN_COUNTRY_CROSSOVER_ARTISTS: frozenset[str] = _MODERN_COUNTRY_PRIORITY_ART
 )
 _MODERN_COUNTRY_CROSSOVER_KW_RE = re.compile(
     r"(?:\b(?:country\s*edm|country\s*trap|trailer\s*trap|country\s*pop|country\s*crossover|"
-    r"modern\s*country|folktronica|stomp\s*(?:&|and)?\s*clap|banjo\s*(?:trap|edm|beat|remix)|"
+    r"modern\s*country|banjo\s*(?:trap|edm|beat|remix)|"
     r"hick\s*hop|bro\s*country)\b|"
     r"(?:モダンカントリー|カントリーedm|カントリートラップ))",
     re.IGNORECASE,
@@ -1067,7 +1067,7 @@ def build_weighted_theory_stations(
         if st.station_id == "modern_country_crossover":
             pure_edm_bare = {
                 "avicii", "pitbull", "vigiland", "marshmello", "diplo",
-                "post malone", "lil nas x", "bebe rexha", "nelly",
+                "post malone", "lil nas x", "bebe rexha", "nelly", "kesha", "ke$ha", "ke ha",
             }
             history_artists = [
                 a for a in history_artists

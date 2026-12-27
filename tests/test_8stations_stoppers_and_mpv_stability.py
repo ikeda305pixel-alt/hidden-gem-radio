@@ -2767,6 +2767,140 @@ def test_modern_country_pure_edm_drift_gate_scoring_dig_and_db_purge(tmp_path: P
     assert remaining_vids == {"POS_GIT", "POS_BAR"}
 
 
+def test_modern_country_audit_p1_fixes(tmp_path: Path) -> None:
+    from src.digger.history_importer import (
+        classify_entry_to_station,
+        modern_country_priority_multiplier,
+    )
+    from src.models import has_modern_country_anchor, load_stations_yaml
+    from src.radio_server import create_app
+
+    # [P1-1] Vigiland is not a bare priority artist; Friday Night stays 2.5x priority track
+    assert modern_country_priority_multiplier("Vigiland", "Friday Night") == 2.5
+    assert modern_country_priority_multiplier("Vigiland", "Shots & Squats") == 1.0
+
+    # [P1-1] folktronica / stomp & clap without country keywords do not route to modern_country_crossover
+    assert classify_entry_to_station("Indie Act", "Folktronica Sunset") != "modern_country_crossover"
+    assert classify_entry_to_station("Pop Act", "Stomp & Clap Anthem") != "modern_country_crossover"
+
+    # [P1-1] Ke$ha / Kesha excluded from modern_country_crossover seed_artists and seed plan;
+    # weighted_seeds scans past filtered non-native entries until 4 native seeds are accepted
+    by_id = {s.station_id: s for s in default_theory_stations()}
+    mc = by_id["modern_country_crossover"]
+    mc.weighted_seeds = [
+        {"artist": "Pitbull", "top_title": "Oye", "weight": 1.0},
+        {"artist": "Avicii", "top_title": "Levels", "weight": 0.99},
+        {"artist": "Vigiland", "top_title": "Shots & Squats", "weight": 0.98},
+        {"artist": "Ke$ha", "top_title": "TiK ToK", "weight": 0.97},
+        {"artist": "Kesha", "top_title": "Praying", "weight": 0.96},
+        {"artist": "Blanco Brown", "top_title": "The Git Up", "weight": 0.95},
+        {"artist": "Shaboozey", "top_title": "A Bar Song (Tipsy)", "weight": 0.94},
+        {"artist": "Dasha", "top_title": "Austin", "weight": 0.93},
+        {"artist": "Kane Brown", "top_title": "Heaven", "weight": 0.92},
+        {"artist": "Walker Hayes", "top_title": "Fancy Like", "weight": 0.91},
+    ]
+    db = RadioDatabase(tmp_path / "mc_p1_plan.db")
+    plan = CandidatePoolDigger(db=db, yt_adapter=YouTubeMusicAdapter())._build_station_seed_plan(
+        mc,
+        max_seeds=8,
+    )
+    first_four = [row[0] for row in plan[:4]]
+    assert set(first_four) == {"Blanco Brown", "Shaboozey", "Dasha", "Kane Brown"}
+    plan_primaries = {split_artist_credits(row[0])[0] for row in plan}
+    assert not (plan_primaries & {"kesha", "ke$ha", "ke ha", "vigiland", "avicii", "pitbull"})
+
+    # [P1-1] history_importer strips Kesha / Ke$ha from modern_country_crossover seed_artists
+    takeout_file = tmp_path / "kesha_history.json"
+    takeout_file.write_text(
+        json.dumps(
+            [
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Timber",
+                    "titleUrl": "https://music.youtube.com/watch?v=MC_TIMB1",
+                    "subtitles": [{"name": "Ke$ha - Topic"}],
+                    "time": "2026-12-20T10:00:00Z",
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Timber",
+                    "titleUrl": "https://music.youtube.com/watch?v=MC_TIMB2",
+                    "subtitles": [{"name": "Kesha - Topic"}],
+                    "time": "2026-12-20T10:00:00Z",
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    from src.digger.history_importer import generate_stations_yaml
+
+    out_yaml = tmp_path / "stations_p1.yaml"
+    generate_stations_yaml(takeout_path=takeout_file, output_path=out_yaml, num_stations=12, offline=True)
+    mc_generated = next(s for s in load_stations_yaml(out_yaml) if s.station_id == "modern_country_crossover")
+    gen_primaries = {split_artist_credits(a)[0] for a in mc_generated.seed_artists if split_artist_credits(a)}
+    assert not (gen_primaries & {"kesha", "ke$ha", "ke ha"})
+
+    # [P1-2] _mpv_cached_fallback_tracks filters out cached non-country tracks for modern_country_crossover
+    app = create_app(
+        db_path=tmp_path / "mc_cached_fb.db",
+        stations_path=PROJECT_ROOT / "config" / "stations.yaml",
+        model_dir=tmp_path / "models_fb",
+        auto_dig=False,
+        auto_prefetch=False,
+    )
+    rt = app.state.runtime
+    bad_cached = TrackEntity.build(
+        artist="Blur",
+        title="Country House",
+        video_id="FB_BLUR_CH",
+        view_count=1_000_000,
+        source="watch_playlist",
+    )
+    ok_cached = TrackEntity.build(
+        artist="Shaboozey",
+        title="A Bar Song (Tipsy)",
+        video_id="FB_SHAB_OK",
+        view_count=1_000_000,
+        source="watch_playlist",
+    )
+    rt.db.upsert_track("modern_country_crossover", bad_cached)
+    rt.db.upsert_track("modern_country_crossover", ok_cached)
+    (rt.audio_cache.cache_dir / "FB_BLUR_CH.m4a").write_bytes(b"audio")
+    (rt.audio_cache.cache_dir / "FB_SHAB_OK.m4a").write_bytes(b"audio")
+    fb_items = rt._mpv_cached_fallback_tracks("modern_country_crossover", set())
+    assert [item[1]["video_id"] for item in fb_items] == ["FB_SHAB_OK"]
+
+    # [P1-3] False-positive collision rejections
+    false_cases = [
+        ("Blur", "Country House", []),
+        ("Travis Scott", "GOD'S COUNTRY", []),
+        ("Jamiroquai", "Space Cowboy", []),
+        ("The Rolling Stones", "Honky Tonk Women", []),
+        ("Midland", "Final Credits", []),
+        ("Hardy Caprio", "Unsigned", []),
+        ("Ernest Ranglin", "Surfin'", []),
+    ]
+    for art, ttl, tags in false_cases:
+        assert has_modern_country_anchor(artist=art, title=ttl, tags=tags) is False, (art, ttl, tags)
+
+    # [P1-3] True-positive exact credits, Dan & Shay, title feat./with, curly apostrophe, tags & compounds
+    true_cases = [
+        ("Dan & Shay", "Tequila", []),
+        ("Dan + Shay", "Speechless", []),
+        ("Bebe Rexha", "Meant to Be (feat. Florida Georgia Line)", []),
+        ("Post Malone", "What Don\u2019t Belong To Me", []),
+        ("HARDY", "TRUCK BED", []),
+        ("ERNEST", "Flower Shops", []),
+        ("Midland", "Drinkin' Problem", []),
+        ("Indie Artist", "Acoustic Ballad", ["country"]),
+        ("Unknown Artist", "Summer Country Pop Remix", []),
+        ("Unknown Artist", "Modern Country Anthem", []),
+    ]
+    for art, ttl, tags in true_cases:
+        assert has_modern_country_anchor(artist=art, title=ttl, tags=tags) is True, (art, ttl, tags)
+
+
+
 
 
 

@@ -31,6 +31,7 @@ from src.digger.history_importer import generate_stations_yaml
 from src.digger.pool import CandidatePoolDigger
 from src.models import (
     StationConfig,
+    has_modern_country_anchor,
     load_history_index,
     load_known_familiar_artists,
     load_stations_yaml,
@@ -373,6 +374,12 @@ class RadioRuntime:
         formatted: list[tuple[str, dict[str, Any]]] = []
         for fb_sid, tr in rows:
             if fb_sid != station_id:
+                continue
+            if station_id == "modern_country_crossover" and not has_modern_country_anchor(
+                title=tr.title,
+                artist=tr.artist,
+                tags=tr.tags,
+            ):
                 continue
             formatted.append(
                 (
