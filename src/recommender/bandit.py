@@ -945,6 +945,16 @@ class ContextualBanditRecommender:
         """Stage 2 Precision Scoring + Stage 3 Re-Ranking (artist cooldown + MMR + seed diversity + 30-40% explore)."""
         if not candidates:
             return []
+        if self.station_id == "modern_country_crossover":
+            from src.models import has_modern_country_anchor
+
+            candidates = [
+                tr
+                for tr in candidates
+                if has_modern_country_anchor(title=tr.title, artist=tr.artist, tags=tr.tags)
+            ]
+            if not candidates:
+                return []
 
         X = np.vstack(
             [

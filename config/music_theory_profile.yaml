@@ -960,10 +960,11 @@ stations:
       - tresillo_drop
     seed_tags:
       - country edm
-      - folktronica
       - country trap
+      - country rap
       - modern country pop
-      - stomp and clap
+      - country pop remix
+      - hick hop
       - country crossover
     seed_artists:
       - Blanco Brown
@@ -976,8 +977,14 @@ stations:
       - Walker Hayes
       - Sam Hunt
       - Bailey Zimmerman
-      - "Diplo Thomas Wesley"
-      - "Post Malone F-1 Trillion"
+      - Luke Combs
+      - Luke Bryan
+      - Thomas Rhett
+      - Jordan Davis
+      - Jelly Roll
+      - Dustin Lynch
+      - Mitchell Tenpenny
+      - Hardy
     spotify_anchor_seeds:
       - "Blanco Brown - The Git Up"
       - "Shaboozey - A Bar Song (Tipsy)"
@@ -1000,11 +1007,11 @@ stations:
     pes_anchors: []
     emily_anchors: []
     discovery_queries:
-      - "country edm folktronica"
+      - "country edm remix"
       - "country trap 808 banjo"
-      - "country rap stomp clap"
+      - "country rap hick hop"
       - "modern country pop remix"
-      - "Diplo Thomas Wesley country edm"
+      - "Diplo Thomas Wesley country"
       - "Post Malone F-1 Trillion country"
     max_popularity_views: 500000000
     exploration_rate: 1.0

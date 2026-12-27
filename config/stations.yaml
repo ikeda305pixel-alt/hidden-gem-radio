@@ -1,5 +1,5 @@
 meta:
-  generated_at: '2026-12-27T10:13:57.455547+00:00'
+  generated_at: '2026-12-27T12:51:03.963353+00:00'
   sources_used:
   - default_seed_fallback
   records_imported: 0
@@ -793,10 +793,11 @@ stations:
   name: モダン・カントリー融合
   seed_tags:
   - country edm
-  - folktronica
   - country trap
+  - country rap
   - modern country pop
-  - stomp and clap
+  - country pop remix
+  - hick hop
   - country crossover
   seed_artists:
   - Blanco Brown
@@ -809,8 +810,14 @@ stations:
   - Walker Hayes
   - Sam Hunt
   - Bailey Zimmerman
-  - Diplo Thomas Wesley
-  - Post Malone F-1 Trillion
+  - Luke Combs
+  - Luke Bryan
+  - Thomas Rhett
+  - Jordan Davis
+  - Jelly Roll
+  - Dustin Lynch
+  - Mitchell Tenpenny
+  - Hardy
   max_popularity_views: 500000000
   exploration_rate: 1.0
   vibe: アコギ×4つ打ちEDM・808トラップ・最新カントリー融合
@@ -848,11 +855,11 @@ stations:
   - Avicii - Hey Brother
   - Vigiland - Friday Night
   discovery_queries:
-  - country edm folktronica
+  - country edm remix
   - country trap 808 banjo
-  - country rap stomp clap
+  - country rap hick hop
   - modern country pop remix
-  - Diplo Thomas Wesley country edm
+  - Diplo Thomas Wesley country
   - Post Malone F-1 Trillion country
   negative_style_keywords:
   - classic country

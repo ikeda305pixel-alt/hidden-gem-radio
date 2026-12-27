@@ -323,19 +323,47 @@ _MODERN_COUNTRY_NATIVE_ARTISTS_RE = re.compile(
     r"luke\s+combs|luke\s+bryan|thomas\s+rhett|jordan\s+davis|koe\s+wetzel|"
     r"mitchell\s+tenpenny|dustin\s+lynch|jelly\s+roll|billy\s+ray\s+cyrus|"
     r"zach\s+bryan|lainey\s+wilson|dan\s*(?:\+|and)\s*shay|old\s+dominion|"
-    r"hardy|ernest|russell\s+dickerson|midland|thomas\s+wesley)\b",
+    r"hardy|ernest|russell\s+dickerson|midland|thomas\s+wesley|"
+    r"kelsea\s+ballerini|megan\s+moroney|nate\s+smith|jason\s+aldean|"
+    r"keith\s+urban|chris\s+stapleton|upchurch|yelawolf|bigxthaplug)\b",
     re.IGNORECASE,
 )
-_MODERN_COUNTRY_PRIORITY_TITLES_RE = re.compile(
-    r"\b(?:timber|wake\s+me\s+up|hey\s+brother|old\s+town\s+road|friday\s+night|"
-    r"the\s+git\s+up|i\s+had\s+some\s+help|miles\s+on\s+it|a\s+bar\s+song)\b",
-    re.IGNORECASE,
+_MODERN_COUNTRY_ARTIST_TITLE_PAIRS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
+    # Core 6 priority tracks (artist + title strictly required)
+    (re.compile(r"\b(?:pitbull|kesha|ke\$ha)\b", re.IGNORECASE), re.compile(r"\btimber\b", re.IGNORECASE)),
+    (re.compile(r"\bavicii\b", re.IGNORECASE), re.compile(r"\b(?:wake\s+me\s+up|hey\s+brother)\b", re.IGNORECASE)),
+    (re.compile(r"\b(?:lil\s+nas\s+x|billy\s+ray\s+cyrus)\b", re.IGNORECASE), re.compile(r"\bold\s+town\s+road\b", re.IGNORECASE)),
+    (re.compile(r"\bvigiland\b", re.IGNORECASE), re.compile(r"\bfriday\s+night\b", re.IGNORECASE)),
+    (re.compile(r"\bblanco\s+brown\b", re.IGNORECASE), re.compile(r"\bthe\s+git\s+up\b", re.IGNORECASE)),
+    # Explicit crossover collaborations / country albums only
+    (
+        re.compile(r"\bpost\s+malone\b", re.IGNORECASE),
+        re.compile(
+            r"\b(?:i\s+had\s+some\s+help|pour\s+me\s+a\s+drink|guy\s+for\s+that|"
+            r"f-?1\s+trillion|wrong\s+ones|finer\s+things|what\s+don'?t\s+belong\s+to\s+me|"
+            r"goes\s+without\s+saying|losers|california\s+sober|nosedive|hide\s+my\s+gun|"
+            r"right\s+about\s+you|m-?e-?x-?i-?c-?o|yours|have\s+the\s+heart|"
+            r"never\s+love\s+you\s+again|missin'?\s+you\s+like\s+this)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        re.compile(r"\bdiplo\b", re.IGNORECASE),
+        re.compile(
+            r"\b(?:heartless|lonely|dance\s+with\s+me|thomas\s+wesley|so\s+long|"
+            r"do\s+si\s+do|on\s+mine|hometown|wasted|use\s+me|sad\s+in\s+the\s+summer|without\s+you)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        re.compile(r"\bmarshmello\b", re.IGNORECASE),
+        re.compile(r"\b(?:miles\s+on\s+it|one\s+thing\s+right)\b", re.IGNORECASE),
+    ),
 )
 _MODERN_COUNTRY_ANCHOR_KW_RE = re.compile(
-    r"\b(?:country|folktronica|banjo|fiddle|nashville|americana|cowboy|western|"
-    r"southern|rodeo|boots|whiskey|truck|honky|bar\s+song|thomas\s+wesley|"
-    r"f-?1\s+trillion|stomp\s*(?:&|and)?\s*clap|country\s*edm|country\s*trap|"
-    r"country\s*rap|country\s*pop)\b",
+    r"\b(?:country|nashville|banjo|honky|cowboy|rodeo|"
+    r"country\s*edm|country\s*trap|country\s*rap|country\s*pop|"
+    r"bro-?\s*country|hick-?\s*hop|trailer\s*trap|thomas\s+wesley|f-?1\s+trillion)\b",
     re.IGNORECASE,
 )
 _PURE_EDM_DRIFT_ARTISTS_RE = re.compile(
@@ -365,16 +393,19 @@ def has_modern_country_anchor(
     tags: list[str] | tuple[str, ...] | None = None,
     extra_texts: list[str] | tuple[str, ...] | None = None,
 ) -> bool:
-    """Return True if track metadata carries a native country/folk-crossover anchor."""
+    """Return True strictly if track metadata carries verified modern-country fusion evidence."""
     norm_title = unicodedata.normalize("NFKC", str(title or ""))
     norm_artist = unicodedata.normalize("NFKC", str(artist or ""))
     norm_channel = unicodedata.normalize("NFKC", str(channel or ""))
     if _MODERN_COUNTRY_NATIVE_ARTISTS_RE.search(norm_artist) or _MODERN_COUNTRY_NATIVE_ARTISTS_RE.search(norm_channel):
         return True
-    if _MODERN_COUNTRY_PRIORITY_TITLES_RE.search(norm_title):
-        return True
-    all_fields = [norm_title, norm_artist, norm_channel, *(tags or ()), *(extra_texts or ())]
-    for raw in all_fields:
+    artist_channel = f"{norm_artist} {norm_channel}".strip()
+    if artist_channel and norm_title:
+        for art_re, title_re in _MODERN_COUNTRY_ARTIST_TITLE_PAIRS:
+            if art_re.search(artist_channel) and title_re.search(norm_title):
+                return True
+    kw_fields = [norm_title, norm_channel, *(tags or ()), *(extra_texts or ())]
+    for raw in kw_fields:
         if not raw:
             continue
         norm = unicodedata.normalize("NFKC", str(raw))

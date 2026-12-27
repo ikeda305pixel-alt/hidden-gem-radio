@@ -329,10 +329,10 @@ _MODERN_COUNTRY_PRIORITY_TRACKS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("blanco brown", re.compile(r"\bthe\s+git\s+up\b", re.IGNORECASE)),
 )
 _MODERN_COUNTRY_CROSSOVER_TRACKS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("post malone", re.compile(r"\bi\s+had\s+some\s+help\b", re.IGNORECASE)),
+    ("post malone", re.compile(r"\b(?:i\s+had\s+some\s+help|pour\s+me\s+a\s+drink|guy\s+for\s+that|f-?1\s+trillion)\b", re.IGNORECASE)),
     ("morgan wallen", re.compile(r"\bi\s+had\s+some\s+help\b", re.IGNORECASE)),
-    ("marshmello", re.compile(r"\bmiles\s+on\s+it\b", re.IGNORECASE)),
-    ("kane brown", re.compile(r"\bmiles\s+on\s+it\b", re.IGNORECASE)),
+    ("marshmello", re.compile(r"\b(?:miles\s+on\s+it|one\s+thing\s+right)\b", re.IGNORECASE)),
+    ("kane brown", re.compile(r"\b(?:miles\s+on\s+it|one\s+thing\s+right)\b", re.IGNORECASE)),
     ("shaboozey", re.compile(r"\b(?:a\s+bar\s+song|tipsy)\b", re.IGNORECASE)),
     ("dasha", re.compile(r"\baustin\b", re.IGNORECASE)),
     ("bebe rexha", re.compile(r"\bmeant\s+to\s+be\b", re.IGNORECASE)),
@@ -349,10 +349,12 @@ _MODERN_COUNTRY_PRIORITY_ARTISTS: frozenset[str] = frozenset(
 )
 _MODERN_COUNTRY_CROSSOVER_ARTISTS: frozenset[str] = _MODERN_COUNTRY_PRIORITY_ARTISTS | frozenset(
     {
-        "luke combs", "zach bryan", "jelly roll", "bailey zimmerman", "lainey wilson",
+        "luke combs", "luke bryan", "zach bryan", "jelly roll", "bailey zimmerman", "lainey wilson",
         "jordan davis", "walker hayes", "sam hunt", "thomas rhett", "dan shay",
         "old dominion", "mitchell tenpenny", "hardy", "ernest", "russell dickerson",
-        "dustin lynch", "midland", "thomas wesley",
+        "dustin lynch", "midland", "thomas wesley", "kelsea ballerini", "megan moroney",
+        "nate smith", "jason aldean", "keith urban", "chris stapleton", "koe wetzel",
+        "upchurch", "yelawolf", "bigxthaplug",
     }
 )
 _MODERN_COUNTRY_CROSSOVER_KW_RE = re.compile(
@@ -502,11 +504,16 @@ def default_fallback_stations() -> list[StationConfig]:
             name="モダン・カントリー融合",
             vibe="アコギ×4つ打ちEDM・808トラップ・最新カントリー融合",
             region_policy="western_only",
-            seed_tags=["country edm", "folktronica", "country trap", "modern country pop"],
+            seed_tags=[
+                "country edm", "country trap", "country rap",
+                "modern country pop", "country pop remix", "hick hop", "country crossover",
+            ],
             seed_artists=[
                 "Blanco Brown", "Shaboozey", "Kane Brown", "Morgan Wallen",
                 "Dasha", "Breland", "Florida Georgia Line", "Walker Hayes",
-                "Sam Hunt", "Bailey Zimmerman", "Diplo Thomas Wesley", "Post Malone F-1 Trillion",
+                "Sam Hunt", "Bailey Zimmerman", "Luke Combs", "Luke Bryan",
+                "Thomas Rhett", "Jordan Davis", "Jelly Roll", "Dustin Lynch",
+                "Mitchell Tenpenny", "Hardy",
             ],
             max_popularity_views=500_000_000,
             exploration_rate=1.0,
@@ -1058,7 +1065,10 @@ def build_weighted_theory_stations(
         # Prepend high-weight history artists to seed_artists (deduplicated) so digging prioritizes them
         history_artists = [item["artist"] for item in normalized_seeds[:6]]
         if st.station_id == "modern_country_crossover":
-            pure_edm_bare = {"avicii", "pitbull", "vigiland", "marshmello", "diplo", "post malone"}
+            pure_edm_bare = {
+                "avicii", "pitbull", "vigiland", "marshmello", "diplo",
+                "post malone", "lil nas x", "bebe rexha", "nelly",
+            }
             history_artists = [
                 a for a in history_artists
                 if (normalize_artist(a) not in pure_edm_bare)

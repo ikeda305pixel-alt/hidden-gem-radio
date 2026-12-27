@@ -982,8 +982,8 @@ class RadioDatabase:
         self,
         station_id: str = "modern_country_crossover",
     ) -> int:
-        """Remove pure-EDM drift unheard tracks lacking any modern-country fusion anchor."""
-        from src.models import is_pure_edm_drift
+        """Remove all non-country unheard tracks lacking a verified modern-country anchor."""
+        from src.models import has_modern_country_anchor
 
         with self._connect() as conn:
             rows = conn.execute(
@@ -1004,7 +1004,7 @@ class RadioDatabase:
             to_remove: list[str] = []
             for row in rows:
                 tr = self._row_to_track(row)
-                if is_pure_edm_drift(
+                if not has_modern_country_anchor(
                     title=tr.title,
                     artist=tr.artist,
                     tags=tr.tags,
@@ -1017,6 +1017,8 @@ class RadioDatabase:
                 [(station_id, tid) for tid in to_remove],
             )
             return len(to_remove)
+
+    purge_non_country_unheard_for_modern_country = purge_pure_edm_drift_for_modern_country
 
     def get_audio_feature_cache(
         self,

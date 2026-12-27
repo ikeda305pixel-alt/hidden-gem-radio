@@ -146,7 +146,9 @@ class CandidatePoolDigger:
         default_arch = station.theory_archetypes[0] if station.theory_archetypes else None
 
         is_mc_cross = station.station_id == "modern_country_crossover"
-        _pure_edm_main = frozenset({"avicii", "pitbull", "vigiland", "marshmello"})
+        _non_native_mc = frozenset(
+            {"avicii", "pitbull", "vigiland", "marshmello", "diplo", "post malone", "lil nas x", "bebe rexha", "nelly"}
+        )
 
         def _add(artist: str, title: str, label: str, arch: str | None) -> None:
             a = artist.strip()
@@ -156,12 +158,8 @@ class CandidatePoolDigger:
             if is_mc_cross:
                 credits = split_artist_credits(a)
                 primary = credits[0] if credits else normalize_artist(a)
-                if primary in _pure_edm_main:
+                if primary in _non_native_mc:
                     return
-                if primary == "diplo" and "thomas wesley" not in f"{a} {t}".lower() and "country" not in f"{a} {t}".lower():
-                    t = f"{t} Thomas Wesley country".strip()
-                elif primary == "post malone" and "f-1 trillion" not in f"{a} {t}".lower() and "country" not in f"{a} {t}".lower():
-                    t = f"{t} F-1 Trillion country".strip()
             k = (a.lower(), t.lower())
             if k in seen_keys:
                 return
@@ -192,7 +190,7 @@ class CandidatePoolDigger:
                 continue
             tokens = split_artist_credits(a)
             primary = tokens[0] if tokens else normalize_artist(a)
-            if is_mc_cross and primary in _pure_edm_main:
+            if is_mc_cross and primary in _non_native_mc:
                 continue
             if primary and primary not in seen_primary_artists and len(chosen_anchors) < 6:
                 seen_primary_artists.add(primary)
@@ -282,7 +280,7 @@ class CandidatePoolDigger:
         min_single_seed_views: int | None = None,
     ) -> dict[str, Any]:
         """Run Stage 1 Collaborative Co-occurrence Graph digging strictly within station's own seed graph."""
-        from src.models import is_japanese_music_entity, is_pure_edm_drift
+        from src.models import has_modern_country_anchor, is_japanese_music_entity
 
         _ = max_lb_resolves  # Preserved for signature compatibility
         is_mc_cross = station.station_id == "modern_country_crossover"
@@ -306,9 +304,11 @@ class CandidatePoolDigger:
             if callable(purger):
                 purger(station.station_id)
         if is_mc_cross:
-            edm_purger = getattr(self.db, "purge_pure_edm_drift_for_modern_country", None)
-            if callable(edm_purger):
-                edm_purger(station.station_id)
+            mc_purger = getattr(self.db, "purge_non_country_unheard_for_modern_country", None) or getattr(
+                self.db, "purge_pure_edm_drift_for_modern_country", None
+            )
+            if callable(mc_purger):
+                mc_purger(station.station_id)
         embed_check_enabled = bool(getattr(self.yt, "embed_check_enabled", False))
         pool_artist_cap = max(1, int(max_tracks_per_artist_in_pool))
         pool_artist_counts = self.db.count_unheard_by_artist(
@@ -389,7 +389,7 @@ class CandidatePoolDigger:
                 ):
                     skipped_blocked += 1
                     continue
-                if is_mc_cross and is_pure_edm_drift(
+                if is_mc_cross and not has_modern_country_anchor(
                     title=tr.title,
                     artist=tr.artist,
                     tags=tr.tags,

@@ -498,7 +498,7 @@ class RadioRuntime:
             if s.region_policy == "western_only":
                 self.db.purge_japanese_unheard_for_station(s.station_id)
         self.db.purge_blocked_noise_unheard()
-        self.db.purge_pure_edm_drift_for_modern_country()
+        self.db.purge_non_country_unheard_for_modern_country()
 
     def get_station(self, station_id: str) -> StationConfig:
         station = self.stations.get(station_id)
@@ -722,12 +722,12 @@ class RadioRuntime:
             ]
 
         if station.station_id == "modern_country_crossover" and candidates:
-            from src.models import is_pure_edm_drift
+            from src.models import has_modern_country_anchor
 
             candidates = [
                 tr
                 for tr in candidates
-                if not is_pure_edm_drift(
+                if has_modern_country_anchor(
                     title=tr.title,
                     artist=tr.artist,
                     tags=tr.tags,
