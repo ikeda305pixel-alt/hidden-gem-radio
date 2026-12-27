@@ -2577,7 +2577,8 @@ def test_modern_country_crossover_dna_dual_bpm_negative_styles_and_edm_trap_bala
     calibrate_all_stations(db, stations=[mc], takeout_records=[], mir_extractor=StubMCMIR(db=db), allow_network=False)
     prof = db.get_station_profile("modern_country_crossover")
     assert prof is not None
-    assert float(prof["centroid"][0]) > 0.55
+    # 6 core priority tracks (2.5x each) among 18 Spotify anchors pull centroid clearly above unweighted 0.433 (~0.548)
+    assert float(prof["centroid"][0]) > 0.52
 
     # 8. FastAPI /stations & /api/stations return 12 stations including modern_country_crossover
     from fastapi.testclient import TestClient
@@ -2597,6 +2598,152 @@ def test_modern_country_crossover_dna_dual_bpm_negative_styles_and_edm_trap_bala
         ids = [s["station_id"] for s in resp.json()["stations"]]
         assert len(ids) == 12
         assert "modern_country_crossover" in ids
+
+
+def test_modern_country_pure_edm_drift_gate_scoring_dig_and_db_purge(tmp_path: Path) -> None:
+    from src.models import (
+        PlaybackResolution,
+        has_modern_country_anchor,
+        is_pure_edm_drift,
+    )
+    from src.radio_server import create_app
+    from src.recommender.calibrate_profile import default_station_profile_vectors
+
+    # 1. Pure-EDM drift vs modern-country fusion anchor classification
+    pure_edm_cases = [
+        ("Avicii", "Levels", []),
+        ("Martin Garrix", "Animals", ["big room"]),
+        ("Alan Walker", "Faded", ["electro house"]),
+        ("Marshmello", "Alone", ["future house"]),
+        ("Pitbull", "Give Me Everything", ["club mix"]),
+        ("Vigiland", "Shots & Squats", ["festival edm"]),
+    ]
+    for art, ttl, tags in pure_edm_cases:
+        assert has_modern_country_anchor(artist=art, title=ttl, tags=tags) is False, (art, ttl)
+        assert is_pure_edm_drift(artist=art, title=ttl, tags=tags) is True, (art, ttl)
+
+    country_keep_cases = [
+        ("Blanco Brown", "The Git Up", []),
+        ("Shaboozey", "A Bar Song (Tipsy)", []),
+        ("Dasha", "Austin", []),
+        ("Avicii", "Wake Me Up", []),
+        ("Avicii", "Hey Brother", []),
+        ("Pitbull feat. Ke$ha", "Timber", []),
+        ("Lil Nas X feat. Billy Ray Cyrus", "Old Town Road", []),
+        ("Vigiland", "Friday Night", []),
+        ("Marshmello & Kane Brown", "Miles On It", []),
+        ("Diplo & Morgan Wallen", "Heartless (Thomas Wesley)", []),
+        ("Post Malone & Morgan Wallen", "I Had Some Help (F-1 Trillion)", []),
+    ]
+    for art, ttl, tags in country_keep_cases:
+        assert has_modern_country_anchor(artist=art, title=ttl, tags=tags) is True, (art, ttl)
+        assert is_pure_edm_drift(artist=art, title=ttl, tags=tags) is False, (art, ttl)
+
+    # 2. Bandit scoring strongly separates all 7 positive country-fusion tracks from pure-EDM drift
+    by_id = {s.station_id: s for s in default_theory_stations()}
+    mc = by_id["modern_country_crossover"]
+    c_mc, _ = default_station_profile_vectors("modern_country_crossover")
+    db = RadioDatabase(tmp_path / "mc_drift_bandit.db")
+    bandit = ContextualBanditRecommender(
+        station_id="modern_country_crossover",
+        seed_tags=mc.seed_tags,
+        model_path=tmp_path / "b_mc_drift.pkl",
+        station_config=mc,
+        db=db,
+    )
+    positives = [
+        TrackEntity.build(artist="Blanco Brown", title="The Git Up", video_id="POS_GIT", view_count=2_000_000, source="watch_playlist", seed_artist="Shaboozey", cooccurrence_count=2, deezer_id=701, deezer_bpm=98.0, mir_vector=c_mc.tolist()),
+        TrackEntity.build(artist="Shaboozey", title="A Bar Song (Tipsy)", video_id="POS_BAR", view_count=2_000_000, source="watch_playlist", seed_artist="Blanco Brown", cooccurrence_count=2, deezer_id=702, deezer_bpm=98.0, mir_vector=c_mc.tolist()),
+        TrackEntity.build(artist="Dasha", title="Austin", video_id="POS_AUS", view_count=2_000_000, source="watch_playlist", seed_artist="Kane Brown", cooccurrence_count=2, deezer_id=703, deezer_bpm=124.0, mir_vector=c_mc.tolist()),
+        TrackEntity.build(artist="Avicii", title="Wake Me Up", video_id="POS_WMU", view_count=2_000_000, source="watch_playlist", seed_artist="Walker Hayes", cooccurrence_count=2, deezer_id=704, deezer_bpm=124.0, mir_vector=c_mc.tolist()),
+        TrackEntity.build(artist="Pitbull feat. Ke$ha", title="Timber", video_id="POS_TIM", view_count=2_000_000, source="watch_playlist", seed_artist="Sam Hunt", cooccurrence_count=2, deezer_id=705, deezer_bpm=130.0, mir_vector=c_mc.tolist()),
+        TrackEntity.build(artist="Lil Nas X feat. Billy Ray Cyrus", title="Old Town Road", video_id="POS_OTR", view_count=2_000_000, source="watch_playlist", seed_artist="Breland", cooccurrence_count=2, deezer_id=706, deezer_bpm=68.0, mir_vector=c_mc.tolist()),
+        TrackEntity.build(artist="Vigiland", title="Friday Night", video_id="POS_FRI", view_count=2_000_000, source="watch_playlist", seed_artist="Morgan Wallen", cooccurrence_count=2, deezer_id=707, deezer_bpm=128.0, mir_vector=c_mc.tolist()),
+    ]
+    drifters = [
+        TrackEntity.build(artist="Avicii", title="Levels", video_id="DRIFT_LVL", view_count=2_000_000, source="watch_playlist", seed_artist="Blanco Brown", cooccurrence_count=2, deezer_id=801, deezer_bpm=126.0, mir_vector=c_mc.tolist()),
+        TrackEntity.build(artist="Martin Garrix", title="Animals", video_id="DRIFT_ANI", view_count=2_000_000, source="watch_playlist", seed_artist="Shaboozey", cooccurrence_count=2, deezer_id=802, deezer_bpm=128.0, mir_vector=c_mc.tolist()),
+        TrackEntity.build(artist="Alan Walker", title="Faded", video_id="DRIFT_FAD", view_count=2_000_000, source="watch_playlist", seed_artist="Dasha", cooccurrence_count=2, deezer_id=803, deezer_bpm=90.0, mir_vector=c_mc.tolist()),
+        TrackEntity.build(artist="Marshmello", title="Alone", video_id="DRIFT_ALO", view_count=2_000_000, source="watch_playlist", seed_artist="Kane Brown", cooccurrence_count=2, deezer_id=804, deezer_bpm=136.0, mir_vector=c_mc.tolist()),
+    ]
+    ranked = bandit.rank_candidates([*drifters, *positives], seen_artists=set(), max_popularity_views=500_000_000, limit=11)
+    score_map = {r.track.video_id: r.score for r in ranked}
+    min_pos = min(score_map[t.video_id] for t in positives)
+    max_drift = max(score_map[t.video_id] for t in drifters)
+    assert min_pos >= max_drift + 0.80, score_map
+
+    # 3. Seed plan avoids bare pure-EDM main artists; discovery_queries carry country anchors; dig_station blocks drift
+    digger = CandidatePoolDigger(db=db, yt_adapter=YouTubeMusicAdapter())
+    plan = digger._build_station_seed_plan(mc, max_seeds=8)
+    primaries = [split_artist_credits(r[0])[0] for r in plan]
+    assert not (set(primaries) & {"avicii", "pitbull", "vigiland", "marshmello"})
+    assert mc.discovery_queries
+    assert all(
+        any(k in q.lower() for k in ("country", "folktronica", "banjo", "thomas wesley", "f-1 trillion"))
+        for q in mc.discovery_queries
+    )
+
+    queried: list[str] = []
+
+    class DriftFilterYT(YouTubeMusicAdapter):
+        def resolve_track(self, artist: str, title: str, *, isrc: str | None = None):
+            return PlaybackResolution(
+                platform="youtube_music",
+                platform_track_id=f"SEED_{normalize_artist(artist)[:6]}",
+                title=title,
+                artist=artist,
+                artist_browse_id=None,
+            )
+
+        def get_related_tracks(self, platform_track_id: str, **kwargs):
+            return [
+                TrackEntity.build(artist="Martin Garrix", title="Animals", view_count=500_000, video_id="DIG_DRIFT_1", source="watch_playlist"),
+                TrackEntity.build(artist="Avicii", title="Levels", view_count=500_000, video_id="DIG_DRIFT_2", source="watch_playlist"),
+                TrackEntity.build(artist="Mitchell Tenpenny", title="Truth About You", view_count=500_000, video_id="DIG_OK_1", source="watch_playlist"),
+            ]
+
+        def search_tracks_by_query(self, query: str, **kwargs):
+            queried.append(query)
+            return [
+                TrackEntity.build(artist="Alan Walker", title="Faded", view_count=500_000, video_id="DIG_DRIFT_3", source="discovery_query"),
+                TrackEntity.build(artist="Jordan Davis", title="Singles You Up", view_count=500_000, video_id="DIG_OK_2", source="discovery_query"),
+            ]
+
+        def is_video_embeddable(self, video_id: str) -> bool:
+            return True
+
+    dig_db = RadioDatabase(tmp_path / "mc_dig.db")
+    dig_summary = CandidatePoolDigger(db=dig_db, yt_adapter=DriftFilterYT()).dig_station(mc, target_pool_size=10)
+    assert queried
+    assert dig_summary["skipped_region_mismatch"] >= 3
+    kept_vids = {t.video_id for t in dig_db.get_eligible_candidates("modern_country_crossover", 500_000_000)}
+    assert "DIG_OK_1" in kept_vids and "DIG_OK_2" in kept_vids
+    assert not (kept_vids & {"DIG_DRIFT_1", "DIG_DRIFT_2", "DIG_DRIFT_3"})
+
+    # 4. Existing DB unheard pure-EDM tracks are filtered in next_queue and purged on reload_stations()
+    app_db_path = tmp_path / "mc_purge.db"
+    app = create_app(
+        db_path=app_db_path,
+        stations_path=PROJECT_ROOT / "config" / "stations.yaml",
+        model_dir=tmp_path / "models_purge",
+        auto_dig=False,
+        auto_prefetch=False,
+    )
+    rt = app.state.runtime
+    for t in [drifters[0], drifters[1], positives[0], positives[1]]:
+        rt.db.upsert_track("modern_country_crossover", t)
+
+    q_before = [item["video_id"] for item in rt.next_queue("modern_country_crossover", count=10)]
+    assert "POS_GIT" in q_before and "POS_BAR" in q_before
+    assert "DRIFT_LVL" not in q_before and "DRIFT_ANI" not in q_before
+
+    rt.reload_stations()
+    remaining_vids = {
+        t.video_id for t in rt.db.get_eligible_candidates("modern_country_crossover", 500_000_000)
+    }
+    assert "POS_GIT" in remaining_vids and "POS_BAR" in remaining_vids
+    assert "DRIFT_LVL" not in remaining_vids and "DRIFT_ANI" not in remaining_vids
+
 
 
 

@@ -503,7 +503,11 @@ def default_fallback_stations() -> list[StationConfig]:
             vibe="アコギ×4つ打ちEDM・808トラップ・最新カントリー融合",
             region_policy="western_only",
             seed_tags=["country edm", "folktronica", "country trap", "modern country pop"],
-            seed_artists=["Pitbull feat. Ke$ha", "Avicii", "Lil Nas X feat. Billy Ray Cyrus", "Vigiland", "Blanco Brown"],
+            seed_artists=[
+                "Blanco Brown", "Shaboozey", "Kane Brown", "Morgan Wallen",
+                "Dasha", "Breland", "Florida Georgia Line", "Walker Hayes",
+                "Sam Hunt", "Bailey Zimmerman", "Diplo Thomas Wesley", "Post Malone F-1 Trillion",
+            ],
             max_popularity_views=500_000_000,
             exploration_rate=1.0,
         ),
@@ -1053,6 +1057,17 @@ def build_weighted_theory_stations(
         st.weighted_seeds = normalized_seeds
         # Prepend high-weight history artists to seed_artists (deduplicated) so digging prioritizes them
         history_artists = [item["artist"] for item in normalized_seeds[:6]]
+        if st.station_id == "modern_country_crossover":
+            pure_edm_bare = {"avicii", "pitbull", "vigiland", "marshmello", "diplo", "post malone"}
+            history_artists = [
+                a for a in history_artists
+                if (normalize_artist(a) not in pure_edm_bare)
+                and (
+                    split_artist_credits(a)[0] not in pure_edm_bare
+                    if split_artist_credits(a)
+                    else True
+                )
+            ]
         merged_artists = list(dict.fromkeys([*history_artists, *st.seed_artists]))
         st.seed_artists = merged_artists[:14]
 

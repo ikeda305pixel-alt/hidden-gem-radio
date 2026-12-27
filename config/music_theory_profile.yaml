@@ -966,39 +966,46 @@ stations:
       - stomp and clap
       - country crossover
     seed_artists:
-      - "Pitbull feat. Ke$ha"
-      - Avicii
-      - "Lil Nas X feat. Billy Ray Cyrus"
-      - Vigiland
       - Blanco Brown
       - Shaboozey
-      - "Post Malone & Morgan Wallen"
-      - "Marshmello & Kane Brown"
-      - Dasha
-      - "Bebe Rexha & Florida Georgia Line"
       - Kane Brown
-      - Diplo
-      - "Nelly & Florida Georgia Line"
+      - Morgan Wallen
+      - Dasha
       - Breland
+      - Florida Georgia Line
+      - Walker Hayes
+      - Sam Hunt
+      - Bailey Zimmerman
+      - "Diplo Thomas Wesley"
+      - "Post Malone F-1 Trillion"
     spotify_anchor_seeds:
-      - "Pitbull feat. Ke$ha - Timber"
-      - "Lil Nas X feat. Billy Ray Cyrus - Old Town Road"
-      - "Avicii - Wake Me Up"
       - "Blanco Brown - The Git Up"
-      - "Vigiland - Friday Night"
       - "Shaboozey - A Bar Song (Tipsy)"
-      - "Avicii - Hey Brother"
-      - "Post Malone & Morgan Wallen - I Had Some Help"
-      - "Marshmello & Kane Brown - Miles On It"
       - "Dasha - Austin"
-      - "Bebe Rexha & Florida Georgia Line - Meant to Be"
-      - "Diplo & Morgan Wallen - Heartless"
-      - "Nelly & Florida Georgia Line - Cruise"
+      - "Kane Brown & Marshmello - Miles On It"
+      - "Morgan Wallen - Last Night"
       - "Breland - My Truck"
-      - "Kane Brown - Heaven"
+      - "Florida Georgia Line - Cruise"
+      - "Walker Hayes - Fancy Like"
+      - "Sam Hunt - Body Like A Back Road"
+      - "Bailey Zimmerman - Rock and A Hard Place"
+      - "Diplo & Morgan Wallen - Heartless (Thomas Wesley)"
+      - "Post Malone & Morgan Wallen - I Had Some Help (F-1 Trillion)"
+      - "Bebe Rexha & Florida Georgia Line - Meant to Be"
+      - "Lil Nas X feat. Billy Ray Cyrus - Old Town Road"
+      - "Pitbull feat. Ke$ha - Timber"
+      - "Avicii - Wake Me Up"
+      - "Avicii - Hey Brother"
+      - "Vigiland - Friday Night"
     pes_anchors: []
     emily_anchors: []
-    discovery_queries: []
+    discovery_queries:
+      - "country edm folktronica"
+      - "country trap 808 banjo"
+      - "country rap stomp clap"
+      - "modern country pop remix"
+      - "Diplo Thomas Wesley country edm"
+      - "Post Malone F-1 Trillion country"
     max_popularity_views: 500000000
     exploration_rate: 1.0
     negative_style_keywords:

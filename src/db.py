@@ -978,6 +978,46 @@ class RadioDatabase:
             )
             return len(to_remove)
 
+    def purge_pure_edm_drift_for_modern_country(
+        self,
+        station_id: str = "modern_country_crossover",
+    ) -> int:
+        """Remove pure-EDM drift unheard tracks lacking any modern-country fusion anchor."""
+        from src.models import is_pure_edm_drift
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT t.*
+                FROM station_candidates sc
+                INNER JOIN tracks t ON t.track_id = sc.track_id
+                WHERE sc.station_id = ?
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM feedback_events fe
+                      WHERE fe.station_id = sc.station_id
+                        AND fe.track_id = sc.track_id
+                  )
+                """,
+                (station_id,),
+            ).fetchall()
+            to_remove: list[str] = []
+            for row in rows:
+                tr = self._row_to_track(row)
+                if is_pure_edm_drift(
+                    title=tr.title,
+                    artist=tr.artist,
+                    tags=tr.tags,
+                ):
+                    to_remove.append(tr.track_id)
+            if not to_remove:
+                return 0
+            conn.executemany(
+                "DELETE FROM station_candidates WHERE station_id = ? AND track_id = ?",
+                [(station_id, tid) for tid in to_remove],
+            )
+            return len(to_remove)
+
     def get_audio_feature_cache(
         self,
         *,

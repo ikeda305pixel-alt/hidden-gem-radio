@@ -317,6 +317,104 @@ def is_blocked_noise_metadata(
     return False
 
 
+_MODERN_COUNTRY_NATIVE_ARTISTS_RE = re.compile(
+    r"\b(?:shaboozey|blanco\s+brown|morgan\s+wallen|kane\s+brown|dasha|breland|"
+    r"florida\s+georgia\s+line|walker\s+hayes|sam\s+hunt|bailey\s+zimmerman|"
+    r"luke\s+combs|luke\s+bryan|thomas\s+rhett|jordan\s+davis|koe\s+wetzel|"
+    r"mitchell\s+tenpenny|dustin\s+lynch|jelly\s+roll|billy\s+ray\s+cyrus|"
+    r"zach\s+bryan|lainey\s+wilson|dan\s*(?:\+|and)\s*shay|old\s+dominion|"
+    r"hardy|ernest|russell\s+dickerson|midland|thomas\s+wesley)\b",
+    re.IGNORECASE,
+)
+_MODERN_COUNTRY_PRIORITY_TITLES_RE = re.compile(
+    r"\b(?:timber|wake\s+me\s+up|hey\s+brother|old\s+town\s+road|friday\s+night|"
+    r"the\s+git\s+up|i\s+had\s+some\s+help|miles\s+on\s+it|a\s+bar\s+song)\b",
+    re.IGNORECASE,
+)
+_MODERN_COUNTRY_ANCHOR_KW_RE = re.compile(
+    r"\b(?:country|folktronica|banjo|fiddle|nashville|americana|cowboy|western|"
+    r"southern|rodeo|boots|whiskey|truck|honky|bar\s+song|thomas\s+wesley|"
+    r"f-?1\s+trillion|stomp\s*(?:&|and)?\s*clap|country\s*edm|country\s*trap|"
+    r"country\s*rap|country\s*pop)\b",
+    re.IGNORECASE,
+)
+_PURE_EDM_DRIFT_ARTISTS_RE = re.compile(
+    r"\b(?:martin\s+garrix|alan\s+walker|calvin\s+harris|david\s+guetta|tiesto|tiësto|"
+    r"hardwell|armin\s+van\s+buuren|kygo|zedd|skrillex|steve\s+aoki|r3hab|alok|"
+    r"swedish\s+house\s+mafia|alesso|afrojack|nicky\s+romero|don\s+diablo|oliver\s+heldens|"
+    r"galantis|dimitri\s+vegas|like\s+mike|kshmr|timmy\s+trumpet|robin\s+schulz|"
+    r"lost\s+frequencies|jonas\s+blue|sigala|clean\s+bandit|jax\s+jones|fisher|"
+    r"chris\s+lake|dom\s+dolla|john\s+summit|meduza|illenium|chainsmokers|"
+    r"avicii|pitbull|vigiland|marshmello|diplo|major\s+lazer|dj\s+snake|flo\s+rida|lmfao)\b",
+    re.IGNORECASE,
+)
+_PURE_EDM_DRIFT_GENRE_RE = re.compile(
+    r"\b(?:big\s+room|future\s+house|deep\s+house|slap\s+house|dubstep|hardstyle|"
+    r"trance|techno|electro\s+house|club\s+mix|festival\s+edm|progressive\s+house|"
+    r"tech\s+house|bass\s+house|melodic\s+techno|riddim|psytrance|eurodance|"
+    r"club\s+edit|festival\s+mix)\b",
+    re.IGNORECASE,
+)
+
+
+def has_modern_country_anchor(
+    *,
+    title: str = "",
+    artist: str = "",
+    channel: str = "",
+    tags: list[str] | tuple[str, ...] | None = None,
+    extra_texts: list[str] | tuple[str, ...] | None = None,
+) -> bool:
+    """Return True if track metadata carries a native country/folk-crossover anchor."""
+    norm_title = unicodedata.normalize("NFKC", str(title or ""))
+    norm_artist = unicodedata.normalize("NFKC", str(artist or ""))
+    norm_channel = unicodedata.normalize("NFKC", str(channel or ""))
+    if _MODERN_COUNTRY_NATIVE_ARTISTS_RE.search(norm_artist) or _MODERN_COUNTRY_NATIVE_ARTISTS_RE.search(norm_channel):
+        return True
+    if _MODERN_COUNTRY_PRIORITY_TITLES_RE.search(norm_title):
+        return True
+    all_fields = [norm_title, norm_artist, norm_channel, *(tags or ()), *(extra_texts or ())]
+    for raw in all_fields:
+        if not raw:
+            continue
+        norm = unicodedata.normalize("NFKC", str(raw))
+        if _MODERN_COUNTRY_ANCHOR_KW_RE.search(norm):
+            return True
+    return False
+
+
+def is_pure_edm_drift(
+    *,
+    title: str = "",
+    artist: str = "",
+    channel: str = "",
+    tags: list[str] | tuple[str, ...] | None = None,
+    extra_texts: list[str] | tuple[str, ...] | None = None,
+) -> bool:
+    """Return True if track is pure-EDM/club-pop drift lacking any modern-country fusion anchor."""
+    if has_modern_country_anchor(
+        title=title,
+        artist=artist,
+        channel=channel,
+        tags=tags,
+        extra_texts=extra_texts,
+    ):
+        return False
+    norm_title = unicodedata.normalize("NFKC", str(title or ""))
+    norm_artist = unicodedata.normalize("NFKC", str(artist or ""))
+    norm_channel = unicodedata.normalize("NFKC", str(channel or ""))
+    if _PURE_EDM_DRIFT_ARTISTS_RE.search(norm_artist) or _PURE_EDM_DRIFT_ARTISTS_RE.search(norm_channel):
+        return True
+    all_fields = [norm_title, norm_artist, norm_channel, *(tags or ()), *(extra_texts or ())]
+    for raw in all_fields:
+        if not raw:
+            continue
+        norm = unicodedata.normalize("NFKC", str(raw))
+        if _PURE_EDM_DRIFT_GENRE_RE.search(norm):
+            return True
+    return False
+
+
 def make_track_id(
     artist: str,
     title: str,

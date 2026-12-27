@@ -1276,3 +1276,61 @@ class YouTubeMusicAdapter(MusicPlatformAdapter):
                         )
                     )
         return entities
+
+    def search_tracks_by_query(
+        self,
+        query: str,
+        *,
+        limit: int = 12,
+        seed_label: str | None = None,
+        seed_archetype: str | None = None,
+        reject_japanese_context: bool = False,
+        allow_instrumental: bool = False,
+    ) -> list[TrackEntity]:
+        """Search YouTube Music with an explicit anchored discovery query (filtering slop/JP/duration)."""
+        clean_query = str(query or "").strip()
+        if not clean_query:
+            return []
+        rows = self.search_playable(clean_query, limit=limit)
+        entities: list[TrackEntity] = []
+        seen_vids: set[str] = set()
+        for item in rows:
+            if not isinstance(item, dict) or is_slop_or_unofficial(
+                item,
+                allow_verified_watch_ugc=True,
+                allow_instrumental=allow_instrumental,
+            ):
+                continue
+            vid = item.get("videoId")
+            raw_title = str(item.get("title") or "").strip()
+            if not vid or not raw_title or str(vid) in seen_vids:
+                continue
+            if reject_japanese_context and _item_has_japanese_metadata(item):
+                continue
+            duration = parse_duration_seconds(item.get("duration_seconds"), item.get("duration"))
+            if duration is not None and not (_MIN_SONG_SECONDS <= duration <= _MAX_SONG_SECONDS):
+                continue
+            seen_vids.add(str(vid))
+            artist = _extract_artist_name(item, raw_title)
+            title = _clean_video_title(raw_title, artist)
+            year_raw = item.get("year")
+            release_year = (
+                int(year_raw) if isinstance(year_raw, (int, str)) and str(year_raw).isdigit() else None
+            )
+            label = seed_label or clean_query
+            entities.append(
+                TrackEntity.build(
+                    artist=artist,
+                    title=title,
+                    tags=[],
+                    release_year=release_year,
+                    view_count=parse_view_count(item.get("views")),
+                    duration_seconds=duration,
+                    video_id=str(vid),
+                    source="discovery_query",
+                    seed_artist=label,
+                    seed_archetype=seed_archetype,
+                    discovery_sources=[f"クエリ:{label}"],
+                )
+            )
+        return entities

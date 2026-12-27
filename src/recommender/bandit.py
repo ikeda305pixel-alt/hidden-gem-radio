@@ -139,8 +139,10 @@ MODERN_COUNTRY_NEGATIVE_STYLE_RE = re.compile(
 )
 _MODERN_COUNTRY_EDM_STYLE_RE = re.compile(
     r"\b(?:avicii|vigiland|pitbull|kesha|ke\$ha|marshmello|diplo|dasha|"
+    r"kane\s+brown|walker\s+hayes|sam\s+hunt|thomas\s+wesley|"
     r"wake\s+me\s+up|hey\s+brother|timber|friday\s+night|miles\s+on\s+it|austin|"
-    r"country\s*edm|folktronica|4\s*on\s*the\s*floor|house|dance)\b",
+    r"fancy\s+like|body\s+like\s+a\s+back\s+road|"
+    r"country\s*edm|country\s*pop|folktronica|4\s*on\s*the\s*floor|house|dance)\b",
     re.IGNORECASE,
 )
 _MODERN_COUNTRY_TRAP_STYLE_RE = re.compile(
@@ -188,7 +190,9 @@ STATION_GOOD_AFFINITY_RE: dict[str, re.Pattern[str]] = {
     ),
     "modern_country_crossover": re.compile(
         r"\b(?:country\s*edm|country\s*trap|folktronica|stomp\s*(?:&|and)?\s*clap|"
-        r"shaboozey|blanco\s+brown|vigiland|avicii|lil\s+nas\s+x|morgan\s+wallen|kane\s+brown|breland|dasha)\b",
+        r"shaboozey|blanco\s+brown|morgan\s+wallen|kane\s+brown|breland|dasha|"
+        r"florida\s+georgia\s+line|walker\s+hayes|sam\s+hunt|bailey\s+zimmerman|"
+        r"wake\s+me\s+up|hey\s+brother|old\s+town\s+road|the\s+git\s+up|timber|friday\s+night)\b",
         re.IGNORECASE,
     ),
 }
@@ -1073,12 +1077,25 @@ class ContextualBanditRecommender:
 
         # Generalized per-station BPM zone fit & negative-style penalty (exact curve preserved for fast_furious_drive)
         neg_re = get_station_negative_style_regex(self.station_id, self.station_config)
+        is_mc_cross = self.station_id == "modern_country_crossover"
+        if is_mc_cross:
+            from src.models import has_modern_country_anchor, is_pure_edm_drift
         for idx, track in enumerate(candidates):
             eff_bpm = measured_bpms[idx] if measured_bpms[idx] is not None else track.deezer_bpm
             bpm_adj = score_station_bpm(self.station_id, eff_bpm, self.station_config)
+            mc_drift_adj = 0.0
+            if is_mc_cross:
+                if is_pure_edm_drift(title=track.title, artist=track.artist, tags=track.tags):
+                    bpm_adj = min(0.0, bpm_adj)
+                    mc_drift_adj = -0.65
+                elif has_modern_country_anchor(title=track.title, artist=track.artist, tags=track.tags):
+                    mc_drift_adj = 0.35
             if bpm_adj != 0.0:
                 total_scores[idx] += bpm_adj
                 exploit_scores[idx] += bpm_adj
+            if mc_drift_adj != 0.0:
+                total_scores[idx] += mc_drift_adj
+                exploit_scores[idx] += mc_drift_adj
             meta_text = " ".join(
                 [
                     track.title or "",

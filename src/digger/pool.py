@@ -145,11 +145,23 @@ class CandidatePoolDigger:
         seen_keys: set[tuple[str, str]] = set()
         default_arch = station.theory_archetypes[0] if station.theory_archetypes else None
 
+        is_mc_cross = station.station_id == "modern_country_crossover"
+        _pure_edm_main = frozenset({"avicii", "pitbull", "vigiland", "marshmello"})
+
         def _add(artist: str, title: str, label: str, arch: str | None) -> None:
             a = artist.strip()
             t = title.strip()
             if not a:
                 return
+            if is_mc_cross:
+                credits = split_artist_credits(a)
+                primary = credits[0] if credits else normalize_artist(a)
+                if primary in _pure_edm_main:
+                    return
+                if primary == "diplo" and "thomas wesley" not in f"{a} {t}".lower() and "country" not in f"{a} {t}".lower():
+                    t = f"{t} Thomas Wesley country".strip()
+                elif primary == "post malone" and "f-1 trillion" not in f"{a} {t}".lower() and "country" not in f"{a} {t}".lower():
+                    t = f"{t} F-1 Trillion country".strip()
             k = (a.lower(), t.lower())
             if k in seen_keys:
                 return
@@ -180,6 +192,8 @@ class CandidatePoolDigger:
                 continue
             tokens = split_artist_credits(a)
             primary = tokens[0] if tokens else normalize_artist(a)
+            if is_mc_cross and primary in _pure_edm_main:
+                continue
             if primary and primary not in seen_primary_artists and len(chosen_anchors) < 6:
                 seen_primary_artists.add(primary)
                 chosen_anchors.append((idx, a, t))
@@ -268,9 +282,11 @@ class CandidatePoolDigger:
         min_single_seed_views: int | None = None,
     ) -> dict[str, Any]:
         """Run Stage 1 Collaborative Co-occurrence Graph digging strictly within station's own seed graph."""
-        from src.models import is_japanese_music_entity
+        from src.models import is_japanese_music_entity, is_pure_edm_drift
 
         _ = max_lb_resolves  # Preserved for signature compatibility
+        is_mc_cross = station.station_id == "modern_country_crossover"
+        pure_edm_main_dig_artists = frozenset({"avicii", "pitbull", "vigiland", "marshmello"})
         blocked_artists = self.db.get_blocked_artists_30d()
         blacklisted_vids = set(self.db.get_blacklisted_video_ids())
         known_vids = set(known_video_ids or set())
@@ -289,6 +305,10 @@ class CandidatePoolDigger:
             purger = getattr(self.db, "purge_japanese_unheard_for_station", None)
             if callable(purger):
                 purger(station.station_id)
+        if is_mc_cross:
+            edm_purger = getattr(self.db, "purge_pure_edm_drift_for_modern_country", None)
+            if callable(edm_purger):
+                edm_purger(station.station_id)
         embed_check_enabled = bool(getattr(self.yt, "embed_check_enabled", False))
         pool_artist_cap = max(1, int(max_tracks_per_artist_in_pool))
         pool_artist_counts = self.db.count_unheard_by_artist(
@@ -314,7 +334,16 @@ class CandidatePoolDigger:
         resolved_seeds: list[tuple[str, str, str | None, str | None]] = []
         seen_seed_vids: set[str] = set()
         for q_artist, q_title, seed_label, q_arch in seed_plan:
-            res = self.yt.resolve_track(q_artist, q_title)
+            resolve_title = q_title
+            if is_mc_cross and not resolve_title:
+                low_art = q_artist.lower()
+                if "diplo" in low_art:
+                    resolve_title = "Thomas Wesley country"
+                elif "post malone" in low_art:
+                    resolve_title = "F-1 Trillion country"
+                else:
+                    resolve_title = "country crossover"
+            res = self.yt.resolve_track(q_artist, resolve_title)
             if not res or not res.platform_track_id:
                 continue
             if res.platform_track_id in seen_seed_vids:
@@ -359,6 +388,13 @@ class CandidatePoolDigger:
                     extra_texts=[*tr.tags],
                 ):
                     skipped_blocked += 1
+                    continue
+                if is_mc_cross and is_pure_edm_drift(
+                    title=tr.title,
+                    artist=tr.artist,
+                    tags=tr.tags,
+                ):
+                    skipped_region_mismatch += 1
                     continue
                 artist_tokens = _expand_artist_exclusion_tokens(tr.artist)
                 if artist_tokens & blocked_artists:
@@ -422,7 +458,10 @@ class CandidatePoolDigger:
             _ingest(related, artist_key, f"{seed_label} 関連")
 
             # 2. Related real artists -> deep cuts (songs #3..#15), deduplicated per artist_browse_id
-            if artist_browse_id and artist_browse_id not in seen_artist_browse_ids:
+            skip_pure_edm_deep_cuts = is_mc_cross and any(
+                tok in pure_edm_main_dig_artists for tok in split_artist_credits(seed_label)
+            )
+            if artist_browse_id and artist_browse_id not in seen_artist_browse_ids and not skip_pure_edm_deep_cuts:
                 seen_artist_browse_ids.add(artist_browse_id)
                 try:
                     deep_cuts = self.yt.get_artist_related_deep_cuts(
@@ -441,6 +480,28 @@ class CandidatePoolDigger:
                         max_related_artists=3,
                     )
                 _ingest(deep_cuts, artist_key, f"{seed_label} 関連アーティスト")
+
+        # 3. Country-fusion anchored discovery queries (modern_country_crossover)
+        if is_mc_cross and station.discovery_queries:
+            query_finder = getattr(self.yt, "search_tracks_by_query", None)
+            if callable(query_finder):
+                default_arch = station.theory_archetypes[0] if station.theory_archetypes else None
+                for q in station.discovery_queries[:6]:
+                    q_clean = str(q or "").strip()
+                    if not q_clean:
+                        continue
+                    try:
+                        found = query_finder(
+                            q_clean,
+                            limit=12,
+                            seed_label=q_clean,
+                            seed_archetype=default_arch,
+                            reject_japanese_context=is_western_only,
+                            allow_instrumental=allow_inst,
+                        )
+                    except TypeError:
+                        found = query_finder(q_clean, limit=12)
+                    _ingest(found, f"query:{q_clean.lower()}", f"クエリ:{q_clean}")
 
         # Prioritize multi-seed co-occurring gems first, then round-robin across distinct seeds
         # so no single seed dominates the candidate pool.
