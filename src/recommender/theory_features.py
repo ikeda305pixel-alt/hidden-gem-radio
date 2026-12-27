@@ -125,6 +125,18 @@ _SIGNAL_PATTERNS: dict[str, tuple[re.Pattern[str], dict[str, float]]] = {
         ),
         {"T1": 0.04, "T2": 0.28, "T3": 0.14, "T4": 0.20, "T5": 0.26},
     ),
+    "modern_country_crossover": (
+        re.compile(
+            r"(?:\b(?:country\s*edm|country\s*trap|trailer\s*trap|folktronica|country\s*crossover|"
+            r"modern\s*country|stomp\s*(?:&|and)?\s*clap|banjo|harmonica|acoustic\s*drop|"
+            r"wake\s+me\s+up|hey\s+brother|old\s+town\s+road|the\s+git\s+up|timber|friday\s+night|"
+            r"shaboozey|blanco\s+brown|vigiland|kane\s+brown|morgan\s+wallen|florida\s+georgia\s+line|"
+            r"dasha|breland|billy\s+ray\s+cyrus)\b|"
+            r"(?:モダンカントリー|カントリーedm|カントリートラップ))",
+            re.IGNORECASE,
+        ),
+        {"T1": 0.02, "T2": 0.24, "T3": 0.18, "T4": 0.26, "T5": 0.28},
+    ),
 }
 
 _CROSS_GENRE_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -132,7 +144,8 @@ _CROSS_GENRE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(?:feat\.?|ft\.?|x\s+)\b", re.IGNORECASE),
     re.compile(
         r"\b(?:indietronica|folktronica|emo\s*rap|melodic\s*rap|nu-?disco|funk\s*pop|"
-        r"uk\s*garage|jazz\s*rap|reggaeton|dembow|latin\s*hip\s*hop)\b",
+        r"uk\s*garage|jazz\s*rap|reggaeton|dembow|latin\s*hip\s*hop|"
+        r"country\s*edm|country\s*trap|trailer\s*trap|country\s*crossover|stomp\s*(?:&|and)?\s*clap)\b",
         re.IGNORECASE,
     ),
     re.compile(r"\b(?:acoustic|guitar|live\s+(?:on|at)|colors|boiler\s*room)\b", re.IGNORECASE),

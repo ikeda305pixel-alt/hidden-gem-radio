@@ -43,13 +43,14 @@ WEB_INDEX_PATH = PROJECT_ROOT / "web" / "index.html"
 # ---------------------------------------------------------------------------
 def test_8_stations_split_edm_and_ukg_cleanly(tmp_path: Path) -> None:
     stations = default_theory_stations()
-    assert len(stations) == 11
+    assert len(stations) == 12
     by_id = {s.station_id: s for s in stations}
     assert "edm_dance_party" in by_id
     assert "ukg_bass_bounce" in by_id
     assert "old_school_hiphop" in by_id
     assert "lofi_jazz_sampling" in by_id
     assert "fast_furious_drive" in by_id
+    assert "modern_country_crossover" in by_id
 
     edm = by_id["edm_dance_party"]
     ukg = by_id["ukg_bass_bounce"]
@@ -76,18 +77,20 @@ def test_8_stations_split_edm_and_ukg_cleanly(tmp_path: Path) -> None:
     assert classify_entry_to_station("MPH", "Run It") == "ukg_bass_bounce"
     assert classify_entry_to_station("Unknown Producer", "Midnight Speed Garage 2-Step") == "ukg_bass_bounce"
 
-    assert classify_entry_to_station("Avicii", "Wake Me Up") == "edm_dance_party"
+    assert classify_entry_to_station("Avicii", "Levels") == "edm_dance_party"
+    assert classify_entry_to_station("Avicii", "Wake Me Up") == "modern_country_crossover"
     assert classify_entry_to_station("Calvin Harris", "Feel So Close") == "edm_dance_party"
     assert classify_entry_to_station("Tiesto", "Red Lights") == "edm_dance_party"
 
-    # Default generate_stations_yaml produces 11 stations
+    # Default generate_stations_yaml produces 12 stations
     out_yaml = tmp_path / "stations.yaml"
     summary = generate_stations_yaml(output_path=out_yaml, offline=True)
-    assert summary["station_count"] == 11
+    assert summary["station_count"] == 12
     assert "ukg_bass_bounce" in summary["station_ids"]
     assert "edm_dance_party" in summary["station_ids"]
     assert "old_school_hiphop" in summary["station_ids"]
     assert "lofi_jazz_sampling" in summary["station_ids"]
+    assert "modern_country_crossover" in summary["station_ids"]
     assert "fast_furious_drive" in summary["station_ids"]
 
 
@@ -1839,8 +1842,9 @@ def test_fast_furious_drive_dna_mir_calibration_and_stoppers(tmp_path: Path) -> 
     from src.radio_server import create_app
 
     yaml_stations = load_stations_yaml(PROJECT_ROOT / "config" / "stations.yaml")
-    assert len(yaml_stations) == 11
+    assert len(yaml_stations) == 12
     assert any(s.station_id == "fast_furious_drive" for s in yaml_stations)
+    assert any(s.station_id == "modern_country_crossover" for s in yaml_stations)
 
     app = create_app(
         db_path=tmp_path / "api.db",
@@ -1853,8 +1857,9 @@ def test_fast_furious_drive_dna_mir_calibration_and_stoppers(tmp_path: Path) -> 
         resp = client.get(ep)
         assert resp.status_code == 200
         ids = [s["station_id"] for s in resp.json()["stations"]]
-        assert len(ids) == 11
+        assert len(ids) == 12
         assert "fast_furious_drive" in ids
+        assert "modern_country_crossover" in ids
 
 
 def test_fast_furious_drive_bpm_sweetspot_negative_styles_and_50_50_balance(tmp_path: Path) -> None:
@@ -2045,7 +2050,7 @@ def test_all_11_stations_cross_dna_differentiation_mir_weights_and_negative_styl
     )
 
     stations = default_theory_stations()
-    assert len(stations) == 11
+    assert len(stations) == 12
     by_id = {s.station_id: s for s in stations}
 
     # 1. Every station has explicit non-uniform, mean-1.0 MIR axis weights & negative_style_keywords
@@ -2281,6 +2286,318 @@ def test_real_device_good_bad_scoring_penalizes_ballads_and_pop_edm_and_favors_g
         ranked = bandit.rank_candidates([bad_tr, good_tr], seen_artists=set(), max_popularity_views=500_000_000, limit=2)
         assert ranked[0].track.video_id == good_tr.video_id, (sid, [(r.track.video_id, r.score) for r in ranked])
         assert ranked[0].score > ranked[1].score + 0.35, (sid, [(r.track.video_id, r.score) for r in ranked])
+
+
+# ---------------------------------------------------------------------------
+# 12. 12-Station Expansion: modern_country_crossover
+# ---------------------------------------------------------------------------
+def test_12_stations_modern_country_crossover_routing_and_priority_weighting(tmp_path: Path) -> None:
+    from src.digger.history_importer import (
+        is_modern_country_priority_entry,
+        modern_country_priority_multiplier,
+    )
+    from src.models import load_stations_yaml
+
+    # 1. All 6 core priority tracks route cleanly to modern_country_crossover with 2.5x multiplier
+    priority_cases = [
+        ("Pitbull feat. Ke$ha", "Timber"),
+        ("Avicii", "Wake Me Up"),
+        ("Avicii", "Hey Brother"),
+        ("Vigiland", "Friday Night"),
+        ("Lil Nas X feat. Billy Ray Cyrus", "Old Town Road"),
+        ("Blanco Brown", "The Git Up"),
+    ]
+    for art, ttl in priority_cases:
+        assert is_modern_country_priority_entry(art, ttl) is True, f"Expected priority: {art} - {ttl}"
+        assert modern_country_priority_multiplier(art, ttl) == 2.5
+        assert classify_entry_to_station(art, ttl) == "modern_country_crossover", f"Misrouted: {art} - {ttl}"
+
+    # 2. Crossover & trend tracks/artists get 1.35x and route to modern_country_crossover
+    crossover_cases = [
+        ("Shaboozey", "A Bar Song (Tipsy)"),
+        ("Post Malone & Morgan Wallen", "I Had Some Help"),
+        ("Marshmello & Kane Brown", "Miles On It"),
+        ("Dasha", "Austin"),
+        ("Bebe Rexha & Florida Georgia Line", "Meant to Be"),
+        ("Diplo & Morgan Wallen", "Heartless"),
+        ("Nelly & Florida Georgia Line", "Cruise"),
+        ("Breland", "My Truck"),
+        ("Kane Brown", "Heaven"),
+    ]
+    for art, ttl in crossover_cases:
+        assert modern_country_priority_multiplier(art, ttl) == 1.35, f"Expected 1.35x: {art} - {ttl}"
+        assert classify_entry_to_station(art, ttl) == "modern_country_crossover", f"Misrouted: {art} - {ttl}"
+
+    # Keyword fallback routes country edm / country trap / folktronica cleanly
+    assert classify_entry_to_station("Unknown Duo", "Sunset Banjo Trap Beat") == "modern_country_crossover"
+    assert classify_entry_to_station("Indie Producer", "Acoustic Stomp & Clap Country EDM") == "modern_country_crossover"
+
+    # 3. Existing stations remain strictly separated (western_only JP gate preserved!)
+    assert classify_entry_to_station("Pitbull", "Oye") == "fast_furious_drive"
+    assert classify_entry_to_station("Pitbull & J Balvin", "Hey Ma") == "fast_furious_drive"
+    assert classify_entry_to_station("Avicii", "Levels") == "edm_dance_party"
+    assert classify_entry_to_station("Post Malone & Swae Lee", "Sunflower") == "melodic_rap_alt"
+    assert classify_entry_to_station("Marshmello", "Alone") == "edm_dance_party"
+    assert classify_entry_to_station("サザンオールスターズ", "栞のテーマ") == "jpop_citypop_groove"
+
+    # 4. Takeout history equal-play test: core 6 tracks outrank non-priority crossover artists
+    takeout_file = tmp_path / "watch-history.json"
+    ts = "2026-12-20T10:00:00Z"
+    takeout_file.write_text(
+        json.dumps(
+            [
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Timber",
+                    "titleUrl": "https://music.youtube.com/watch?v=MC_TIMBER",
+                    "subtitles": [{"name": "Pitbull feat. Ke$ha - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Wake Me Up",
+                    "titleUrl": "https://music.youtube.com/watch?v=MC_WAKE",
+                    "subtitles": [{"name": "Avicii - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Old Town Road",
+                    "titleUrl": "https://music.youtube.com/watch?v=MC_OTR",
+                    "subtitles": [{"name": "Lil Nas X feat. Billy Ray Cyrus - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched The Git Up",
+                    "titleUrl": "https://music.youtube.com/watch?v=MC_GITUP",
+                    "subtitles": [{"name": "Blanco Brown - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Friday Night",
+                    "titleUrl": "https://music.youtube.com/watch?v=MC_FRI",
+                    "subtitles": [{"name": "Vigiland - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched A Bar Song (Tipsy)",
+                    "titleUrl": "https://music.youtube.com/watch?v=MC_SHAB",
+                    "subtitles": [{"name": "Shaboozey - Topic"}],
+                    "time": ts,
+                },
+                {
+                    "header": "YouTube Music",
+                    "title": "Watched Highway Night",
+                    "titleUrl": "https://music.youtube.com/watch?v=MC_LUKE",
+                    "subtitles": [{"name": "Luke Combs - Topic"}],
+                    "time": ts,
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out_yaml = tmp_path / "stations_12.yaml"
+    summary = generate_stations_yaml(
+        output_path=out_yaml,
+        takeout_path=takeout_file,
+        num_stations=12,
+        offline=True,
+    )
+    assert summary["station_count"] == 12
+    assert "modern_country_crossover" in summary["station_ids"]
+    loaded = {s.station_id: s for s in load_stations_yaml(out_yaml)}
+    mc_ws = {item["artist"]: item["weight"] for item in loaded["modern_country_crossover"].weighted_seeds}
+    assert mc_ws["Shaboozey"] > mc_ws["Luke Combs"]
+    for prio_art in (
+        "Pitbull feat. Ke$ha",
+        "Avicii",
+        "Lil Nas X feat. Billy Ray Cyrus",
+        "Blanco Brown",
+        "Vigiland",
+    ):
+        assert mc_ws[prio_art] == 1.0
+        assert mc_ws[prio_art] > mc_ws["Shaboozey"]
+
+
+def test_modern_country_crossover_dna_dual_bpm_negative_styles_and_edm_trap_balance(tmp_path: Path) -> None:
+    import numpy as np
+
+    from src.recommender.audio_mir import AudioMIRExtractor
+    from src.recommender.bandit import (
+        MODERN_COUNTRY_NEGATIVE_STYLE_RE,
+        classify_modern_country_style,
+        score_modern_country_bpm,
+    )
+    from src.recommender.calibrate_profile import (
+        calibrate_all_stations,
+        default_station_profile_vectors,
+    )
+    from src.recommender.theory_features import TheoryFeatureExtractor
+
+    by_id = {s.station_id: s for s in default_theory_stations()}
+    mc = by_id["modern_country_crossover"]
+    edm = by_id["edm_dance_party"]
+
+    # 1. Theory DNA vector & station metadata
+    assert mc.name == "モダン・カントリー融合"
+    assert mc.region_policy == "western_only"
+    assert mc.bpm_zones == ["94-106", "122-136"]
+    assert mc.target_theory_vector == {
+        "T1": 0.58,
+        "T2": 0.93,
+        "T3": 0.86,
+        "T4": 0.95,
+        "T5": 0.97,
+    }
+    assert mc.target_theory_vector["T5"] > mc.target_theory_vector["T1"]
+    assert mc.target_theory_vector["T4"] > mc.target_theory_vector["T1"]
+    assert mc.target_theory_vector["T2"] > edm.target_theory_vector["T2"]
+
+    # 2. 4-layer MIR weights: Layer A (1.35x) > Layer C (1.30x) > Layer B (1.10x) > Layer D (0.90x)
+    c_mc, w_mc = default_station_profile_vectors("modern_country_crossover")
+    assert c_mc.shape == (16,)
+    assert abs(float(np.mean(w_mc)) - 1.0) < 1e-6
+    mean_a = float(np.mean(w_mc[0:4]))
+    mean_b = float(np.mean(w_mc[4:8]))
+    mean_c = float(np.mean(w_mc[8:12]))
+    mean_d = float(np.mean(w_mc[12:16]))
+    assert mean_a > mean_c > mean_b > mean_d
+
+    # 3. Dual BPM sweet spot (94-106 trap, 122-136 EDM, 68 half-time trap -> peak; 75 ballad -> penalized)
+    assert score_modern_country_bpm(98.0) == 0.22
+    assert score_modern_country_bpm(125.0) == 0.22
+    assert score_modern_country_bpm(68.0) == 0.22
+    assert score_modern_country_bpm(90.0) == 0.06
+    assert score_modern_country_bpm(75.0) < -0.20
+    assert score_modern_country_bpm(150.0) < -0.15
+
+    # 4. TheoryFeatureExtractor detects folktronica / country edm / country trap / banjo / stomp clap
+    extractor = TheoryFeatureExtractor()
+    mc_track = TrackEntity.build(
+        artist="Modern Crossover Act",
+        title="Midnight Banjo Stomp Clap (Country EDM)",
+        tags=["folktronica", "country trap"],
+        view_count=500_000,
+        video_id="MC_SIG_1",
+        source="watch_playlist",
+    )
+    vec = extractor.extract_vector(mc_track, station=mc, hour=20)
+    assert vec[4] >= 0.85  # T5 hook/immediacy
+    assert vec[3] >= 0.80  # T4 contrast lift
+    assert vec[1] >= 0.80  # T2 stomp & clap groove
+    assert vec[0] < vec[4]  # T1 intentionally lower than T5
+
+    # 5. Negative style penalty & dual BPM ranking via bandit
+    db = RadioDatabase(tmp_path / "mc_bandit.db")
+    bandit = ContextualBanditRecommender(
+        station_id="modern_country_crossover",
+        seed_tags=mc.seed_tags,
+        model_path=tmp_path / "b_mc.pkl",
+        station_config=mc,
+        db=db,
+    )
+    for kw in (
+        "classic country", "traditional country", "honky tonk", "bluegrass",
+        "country ballad", "oldies", "gospel", "acoustic lullaby", "slow country", "unplugged ballad",
+    ):
+        assert MODERN_COUNTRY_NEGATIVE_STYLE_RE.search(kw) is not None, kw
+
+    t_edm_ok = TrackEntity.build(
+        artist="Avicii", title="Wake Me Up", tags=["country edm"], view_count=2_000_000,
+        video_id="MC_EDM_124", source="watch_playlist", seed_artist="Avicii", cooccurrence_count=2,
+        deezer_id=401, deezer_bpm=124.0, mir_vector=c_mc.tolist(),
+    )
+    t_half_ok = TrackEntity.build(
+        artist="Lil Nas X", title="Old Town Road", tags=["country trap"], view_count=2_000_000,
+        video_id="MC_TRAP_68", source="watch_playlist", seed_artist="Lil Nas X feat. Billy Ray Cyrus", cooccurrence_count=2,
+        deezer_id=402, deezer_bpm=68.0, mir_vector=c_mc.tolist(),
+    )
+    t_slow_bad = TrackEntity.build(
+        artist="Slow Singer", title="Sad Porch Night", tags=["modern country"], view_count=2_000_000,
+        video_id="MC_SLOW_75", source="watch_playlist", seed_artist="Dasha", cooccurrence_count=2,
+        deezer_id=403, deezer_bpm=75.0, mir_vector=c_mc.tolist(),
+    )
+    t_neg_bg = TrackEntity.build(
+        artist="Old Band", title="Mountain Bluegrass Honky Tonk", tags=["classic country", "bluegrass"],
+        view_count=2_000_000, video_id="MC_NEG_BG", source="watch_playlist", seed_artist="Kane Brown",
+        cooccurrence_count=2, deezer_id=404, deezer_bpm=124.0, mir_vector=c_mc.tolist(),
+    )
+    ranked = bandit.rank_candidates([t_neg_bg, t_slow_bad, t_half_ok, t_edm_ok], seen_artists=set(), max_popularity_views=500_000_000, limit=4)
+    scores = {r.track.video_id: r.score for r in ranked}
+    assert scores["MC_EDM_124"] > scores["MC_SLOW_75"] + 0.35
+    assert scores["MC_TRAP_68"] > scores["MC_SLOW_75"] + 0.35
+    assert scores["MC_EDM_124"] > scores["MC_NEG_BG"] + 0.35
+
+    # 6. EDM vs Trap balancing in seed plan & Stage 3 batch
+    digger = CandidatePoolDigger(db=db, yt_adapter=YouTubeMusicAdapter())
+    plan = digger._build_station_seed_plan(mc, max_seeds=6)
+    plan_styles = [classify_modern_country_style(row[0], row[1]) for row in plan]
+    assert plan_styles.count("edm") >= 2
+    assert plan_styles.count("trap") >= 2
+
+    mixed_cands = [
+        TrackEntity.build(
+            artist=f"EDM Folk {i}", title=f"Drop {i}", tags=["country edm", "folktronica"],
+            view_count=2_000_000, video_id=f"MC_BE_{i}", source="watch_playlist",
+            seed_artist=["Avicii", "Vigiland", "Pitbull feat. Ke$ha", "Dasha"][i],
+            cooccurrence_count=3, deezer_id=500 + i, deezer_bpm=126.0, mir_vector=c_mc.tolist(),
+        )
+        for i in range(4)
+    ] + [
+        TrackEntity.build(
+            artist=f"Trap Cowboy {i}", title=f"Stomp {i}", tags=["country trap", "808"],
+            view_count=2_000_000, video_id=f"MC_BT_{i}", source="watch_playlist",
+            seed_artist=["Blanco Brown", "Shaboozey", "Lil Nas X feat. Billy Ray Cyrus", "Breland"][i],
+            cooccurrence_count=2, deezer_id=600 + i, deezer_bpm=98.0, mir_vector=c_mc.tolist(),
+        )
+        for i in range(4)
+    ]
+    balanced_batch = bandit.rank_candidates(mixed_cands, seen_artists=set(), max_popularity_views=500_000_000, limit=6)
+    batch_styles = [
+        classify_modern_country_style(
+            r.track.artist, r.track.title, r.track.tags, r.track.seed_artist, bpm=r.track.deezer_bpm
+        )
+        for r in balanced_batch
+    ]
+    assert batch_styles.count("edm") == 3
+    assert batch_styles.count("trap") == 3
+
+    # 7. Calibration prioritizes core 6 tracks (2.5x)
+    class StubMCMIR(AudioMIRExtractor):
+        def extract_16d_vector(self, track, **kwargs):
+            low = f"{track.artist} {track.title}".lower()
+            is_prio = any(
+                k in low for k in ("timber", "wake me up", "hey brother", "friday night", "old town road", "the git up")
+            )
+            return np.full(16, 0.9 if is_prio else 0.2, dtype=np.float64), 124.0, "mir_pcm"
+
+    calibrate_all_stations(db, stations=[mc], takeout_records=[], mir_extractor=StubMCMIR(db=db), allow_network=False)
+    prof = db.get_station_profile("modern_country_crossover")
+    assert prof is not None
+    assert float(prof["centroid"][0]) > 0.55
+
+    # 8. FastAPI /stations & /api/stations return 12 stations including modern_country_crossover
+    from fastapi.testclient import TestClient
+
+    from src.radio_server import create_app
+
+    app = create_app(
+        db_path=tmp_path / "api12.db",
+        stations_path=PROJECT_ROOT / "config" / "stations.yaml",
+        model_dir=tmp_path / "models12",
+        auto_dig=False,
+    )
+    client = TestClient(app)
+    for ep in ("/stations", "/api/stations"):
+        resp = client.get(ep)
+        assert resp.status_code == 200
+        ids = [s["station_id"] for s in resp.json()["stations"]]
+        assert len(ids) == 12
+        assert "modern_country_crossover" in ids
+
 
 
 

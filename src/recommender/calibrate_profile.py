@@ -73,6 +73,9 @@ _STATION_OFFLINE_PRIORS: dict[str, list[float]] = {
     "fast_furious_drive": [
         0.33, 0.88, 0.93, 0.87, 0.48, 0.50, 0.52, 0.46, 0.54, 0.28, 0.88, 0.68, 0.70, 0.84, 0.90, 0.66,
     ],
+    "modern_country_crossover": [
+        0.56, 0.90, 0.84, 0.82, 0.62, 0.50, 0.64, 0.54, 0.58, 0.26, 0.88, 0.76, 0.68, 0.82, 0.90, 0.64,
+    ],
 }
 
 _STATION_OFFLINE_AXIS_WEIGHTS: dict[str, list[float]] = {
@@ -108,6 +111,9 @@ _STATION_OFFLINE_AXIS_WEIGHTS: dict[str, list[float]] = {
     ],
     "fast_furious_drive": [
         1.30, 1.42, 1.48, 1.40, 0.98, 0.90, 0.94, 0.98, 1.22, 1.20, 1.32, 1.26, 0.92, 0.90, 0.90, 0.88,
+    ],
+    "modern_country_crossover": [
+        1.26, 1.44, 1.38, 1.32, 1.14, 0.96, 1.16, 1.14, 1.30, 1.20, 1.38, 1.32, 0.92, 0.90, 0.90, 0.88,
     ],
 }
 
@@ -172,6 +178,7 @@ def _collect_youtube_station_top_tracks(
         classify_entry_to_station,
         compute_recency_frequency_weight,
         fast_furious_priority_multiplier,
+        modern_country_priority_multiplier,
     )
     from src.models import normalize_artist
 
@@ -219,7 +226,11 @@ def _collect_youtube_station_top_tracks(
                 * (
                     fast_furious_priority_multiplier(str(item["artist"]), str(item["title"]))
                     if st_id == "fast_furious_drive"
-                    else 1.0
+                    else (
+                        modern_country_priority_multiplier(str(item["artist"]), str(item["title"]))
+                        if st_id == "modern_country_crossover"
+                        else 1.0
+                    )
                 ),
             )
             for item in entries.values()
@@ -408,7 +419,10 @@ def calibrate_all_stations(
                 )
 
             # Source 2: Spotify curated favorites (35%)
-            from src.digger.history_importer import fast_furious_priority_multiplier
+            from src.digger.history_importer import (
+                fast_furious_priority_multiplier,
+                modern_country_priority_multiplier,
+            )
 
             sp_items = []
             for seed in st.spotify_anchor_seeds[:max_spotify_per_station]:
@@ -416,7 +430,11 @@ def calibrate_all_stations(
                 sp_w = (
                     fast_furious_priority_multiplier(sp_art, sp_title)
                     if st.station_id == "fast_furious_drive"
-                    else 1.0
+                    else (
+                        modern_country_priority_multiplier(sp_art, sp_title)
+                        if st.station_id == "modern_country_crossover"
+                        else 1.0
+                    )
                 )
                 sp_items.append((sp_art, sp_title, sp_w))
             if sp_items:

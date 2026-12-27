@@ -134,7 +134,7 @@ _US_HIPHOP_ARTISTS = {
     "da baby", "dababy", "kodak black", "roddy ricch", "lil wayne", "50 cent",
     "outkast", "anderson paak", "mac miller", "logic", "big sean",
     "lil yachty", "social house", "dj shadow", "run the jewels", "cardi b",
-    "iggy azalea", "paul russell", "blanco brown", "kent jones", "tha supreme",
+    "iggy azalea", "paul russell", "kent jones", "tha supreme",
     "connor price", "nic d", "shotgun willy",
 }
 _US_HIPHOP_KW_RE = re.compile(
@@ -318,6 +318,90 @@ def fast_furious_priority_multiplier(artist: str, title: str = "") -> float:
     return 1.0
 
 
+_MODERN_COUNTRY_PRIORITY_TRACKS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("pitbull", re.compile(r"\btimber\b", re.IGNORECASE)),
+    ("kesha", re.compile(r"\btimber\b", re.IGNORECASE)),
+    ("ke ha", re.compile(r"\btimber\b", re.IGNORECASE)),
+    ("avicii", re.compile(r"\b(?:wake\s+me\s+up|hey\s+brother)\b", re.IGNORECASE)),
+    ("lil nas x", re.compile(r"\bold\s+town\s+road\b", re.IGNORECASE)),
+    ("billy ray cyrus", re.compile(r"\bold\s+town\s+road\b", re.IGNORECASE)),
+    ("vigiland", re.compile(r"\bfriday\s+night\b", re.IGNORECASE)),
+    ("blanco brown", re.compile(r"\bthe\s+git\s+up\b", re.IGNORECASE)),
+)
+_MODERN_COUNTRY_CROSSOVER_TRACKS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("post malone", re.compile(r"\bi\s+had\s+some\s+help\b", re.IGNORECASE)),
+    ("morgan wallen", re.compile(r"\bi\s+had\s+some\s+help\b", re.IGNORECASE)),
+    ("marshmello", re.compile(r"\bmiles\s+on\s+it\b", re.IGNORECASE)),
+    ("kane brown", re.compile(r"\bmiles\s+on\s+it\b", re.IGNORECASE)),
+    ("shaboozey", re.compile(r"\b(?:a\s+bar\s+song|tipsy)\b", re.IGNORECASE)),
+    ("dasha", re.compile(r"\baustin\b", re.IGNORECASE)),
+    ("bebe rexha", re.compile(r"\bmeant\s+to\s+be\b", re.IGNORECASE)),
+    ("florida georgia line", re.compile(r"\b(?:meant\s+to\s+be|cruise)\b", re.IGNORECASE)),
+    ("nelly", re.compile(r"\bcruise\b", re.IGNORECASE)),
+    ("diplo", re.compile(r"\b(?:heartless|thomas\s+wesley|lonely|dance\s+with\s+me)\b", re.IGNORECASE)),
+    ("breland", re.compile(r"\bmy\s+truck\b", re.IGNORECASE)),
+)
+_MODERN_COUNTRY_PRIORITY_ARTISTS: frozenset[str] = frozenset(
+    {
+        "vigiland", "blanco brown", "shaboozey", "morgan wallen", "kane brown",
+        "dasha", "florida georgia line", "breland", "billy ray cyrus",
+    }
+)
+_MODERN_COUNTRY_CROSSOVER_ARTISTS: frozenset[str] = _MODERN_COUNTRY_PRIORITY_ARTISTS | frozenset(
+    {
+        "luke combs", "zach bryan", "jelly roll", "bailey zimmerman", "lainey wilson",
+        "jordan davis", "walker hayes", "sam hunt", "thomas rhett", "dan shay",
+        "old dominion", "mitchell tenpenny", "hardy", "ernest", "russell dickerson",
+        "dustin lynch", "midland", "thomas wesley",
+    }
+)
+_MODERN_COUNTRY_CROSSOVER_KW_RE = re.compile(
+    r"(?:\b(?:country\s*edm|country\s*trap|trailer\s*trap|country\s*pop|country\s*crossover|"
+    r"modern\s*country|folktronica|stomp\s*(?:&|and)?\s*clap|banjo\s*(?:trap|edm|beat|remix)|"
+    r"hick\s*hop|bro\s*country)\b|"
+    r"(?:モダンカントリー|カントリーedm|カントリートラップ))",
+    re.IGNORECASE,
+)
+
+
+def is_modern_country_priority_entry(artist: str, title: str = "") -> bool:
+    """Return True if (artist, title) matches one of the 6 core Modern Country Crossover tracks."""
+    candidate_norms: set[str] = set()
+    for token in _split_artist_tokens(artist):
+        candidate_norms.update(_artist_lookup_variants(token))
+    text_title = str(title or "")
+    for art_key, title_re in _MODERN_COUNTRY_PRIORITY_TRACKS:
+        if art_key in candidate_norms and title_re.search(text_title):
+            return True
+    return False
+
+
+def is_modern_country_crossover_track(artist: str, title: str = "") -> bool:
+    """Return True if (artist, title) matches a known modern country crossover collaboration track."""
+    candidate_norms: set[str] = set()
+    for token in _split_artist_tokens(artist):
+        candidate_norms.update(_artist_lookup_variants(token))
+    text_title = str(title or "")
+    for art_key, title_re in _MODERN_COUNTRY_CROSSOVER_TRACKS:
+        if art_key in candidate_norms and title_re.search(text_title):
+            return True
+    return False
+
+
+def modern_country_priority_multiplier(artist: str, title: str = "") -> float:
+    """Return seed/calibration weight multiplier (2.5x core 6 tracks, 1.35x crossover/related artists)."""
+    if is_modern_country_priority_entry(artist, title):
+        return 2.5
+    if is_modern_country_crossover_track(artist, title):
+        return 1.35
+    candidate_norms: set[str] = set()
+    for token in _split_artist_tokens(artist):
+        candidate_norms.update(_artist_lookup_variants(token))
+    if candidate_norms & _MODERN_COUNTRY_PRIORITY_ARTISTS:
+        return 1.35
+    return 1.0
+
+
 def compute_recency_frequency_weight(play_count: int, days_ago: float) -> float:
     """Compute YouTube history seed weight: log1p(play_count) * exp(-days_ago / 120.0)."""
     count = max(0, int(play_count))
@@ -328,7 +412,7 @@ def compute_recency_frequency_weight(play_count: int, days_ago: float) -> float:
 def default_theory_stations(
     profile_path: Path | str = DEFAULT_THEORY_PROFILE_PATH,
 ) -> list[StationConfig]:
-    """Load the 11 thematic MIR + Collaborative Graph stations from config/music_theory_profile.yaml."""
+    """Load the 12 thematic MIR + Collaborative Graph stations from config/music_theory_profile.yaml."""
     profile = load_music_theory_profile(profile_path)
     raw_stations = profile.get("stations") or []
     stations = [StationConfig.from_dict(item) for item in raw_stations if isinstance(item, dict)]
@@ -338,7 +422,7 @@ def default_theory_stations(
 
 
 def default_fallback_stations() -> list[StationConfig]:
-    """Fallback stations prioritizing the 11 canonical stations."""
+    """Fallback stations prioritizing the 12 canonical stations."""
     profile_stations = load_music_theory_profile(DEFAULT_THEORY_PROFILE_PATH).get("stations") or []
     if profile_stations:
         return [StationConfig.from_dict(item) for item in profile_stations if isinstance(item, dict)]
@@ -413,6 +497,16 @@ def default_fallback_stations() -> list[StationConfig]:
             max_popularity_views=500_000_000,
             exploration_rate=1.0,
         ),
+        StationConfig(
+            station_id="modern_country_crossover",
+            name="モダン・カントリー融合",
+            vibe="アコギ×4つ打ちEDM・808トラップ・最新カントリー融合",
+            region_policy="western_only",
+            seed_tags=["country edm", "folktronica", "country trap", "modern country pop"],
+            seed_artists=["Pitbull feat. Ke$ha", "Avicii", "Lil Nas X feat. Billy Ray Cyrus", "Vigiland", "Blanco Brown"],
+            max_popularity_views=500_000_000,
+            exploration_rate=1.0,
+        ),
     ]
 
 
@@ -458,9 +552,10 @@ def classify_entry_to_station(
     title: str,
     tags: list[str] | None = None,
 ) -> str:
-    """Route a YouTube/YTMusic watch entry into one of the 11 canonical thematic stations.
+    """Route a YouTube/YTMusic watch entry into one of the 12 canonical thematic stations.
 
     Routes Fast & Furious / Reggaeton / Latin Hip-Hop cleanly to fast_furious_drive (mixed),
+    Modern Country Crossover (Country EDM / Folktronica / Country Trap) to modern_country_crossover (western_only),
     Lo-Fi/Jazzy Beats/Sampling sources to lofi_jazz_sampling (mixed), enforces a strict
     Western/Japanese hard gate for western_only stations, and separates 90s Boom Bap/Jazz Rap
     (old_school_hiphop) from modern US Bounce (us_hiphop_bouncy).
@@ -475,6 +570,10 @@ def classify_entry_to_station(
     # Step 0a: Priority Fast & Furious Drive tracks (before JP gate so Teriyaki Boyz routes cleanly)
     if is_fast_furious_priority_entry(artist, title):
         return "fast_furious_drive"
+
+    # Step 0a2: Core 6 Modern Country Crossover tracks (before _FAST_FURIOUS_DRIVE_ARTISTS so Pitbull - Timber routes here)
+    if is_modern_country_priority_entry(artist, title):
+        return "modern_country_crossover"
 
     # Step 0b: Mixed Lo-Fi / Jazzy Beats / Sampling-Source station (Nujabes, Uyama Hiroto, J Dilla, Elisa, etc.)
     if candidate_norms & _LOFI_JAZZ_SAMPLING_ARTISTS:
@@ -501,7 +600,9 @@ def classify_entry_to_station(
             return "japan_hiphop_street"
         return "jpop_citypop_groove"
 
-    # Step 2: Explicit Western artist lexicons (90s Old School checked before modern US Bounce; UKG before EDM)
+    # Step 2: Explicit Western artist lexicons (country crossover checked before melodic/us/edm; UKG before EDM)
+    if is_modern_country_crossover_track(artist, title) or (candidate_norms & _MODERN_COUNTRY_CROSSOVER_ARTISTS):
+        return "modern_country_crossover"
     if candidate_norms & _PARISIAN_CHIC_ARTISTS:
         return "parisian_chic_disco"
     if candidate_norms & _UKG_BASS_ARTISTS:
@@ -517,11 +618,13 @@ def classify_entry_to_station(
     if candidate_norms & _PES_PASSION_ARTISTS:
         return "pes_passion_groove"
 
-    # Step 3: Keyword fallback (Lo-Fi/Sampling, F&F/Reggaeton & Old School checked before generic EDM/US Hip-Hop)
+    # Step 3: Keyword fallback (Lo-Fi/Sampling, F&F/Reggaeton, Country Crossover & Old School before generic EDM/US Hip-Hop)
     if _LOFI_JAZZ_SAMPLING_KW_RE.search(combined):
         return "lofi_jazz_sampling"
     if _FAST_FURIOUS_DRIVE_KW_RE.search(combined):
         return "fast_furious_drive"
+    if _MODERN_COUNTRY_CROSSOVER_KW_RE.search(combined):
+        return "modern_country_crossover"
     if _PARISIAN_CHIC_KW_RE.search(combined):
         return "parisian_chic_disco"
     if _UKG_BASS_KW_RE.search(combined):
@@ -893,6 +996,11 @@ def build_weighted_theory_stations(
             prev_boost = artist_priority_boost[st_id].get(a_norm, 1.0)
             if boost > prev_boost:
                 artist_priority_boost[st_id][a_norm] = boost
+        elif st_id == "modern_country_crossover":
+            boost = modern_country_priority_multiplier(artist, title)
+            prev_boost = artist_priority_boost[st_id].get(a_norm, 1.0)
+            if boost > prev_boost:
+                artist_priority_boost[st_id][a_norm] = boost
         if rec.get("source") == "ytmusic_liked":
             artist_liked_bonus[a_norm] += 1
 
@@ -912,6 +1020,8 @@ def build_weighted_theory_stations(
             raw_w = compute_recency_frequency_weight(play_count, days_ago)
             if st.station_id == "fast_furious_drive":
                 raw_w *= artist_priority_boost["fast_furious_drive"].get(a_norm, 1.0)
+            elif st.station_id == "modern_country_crossover":
+                raw_w *= artist_priority_boost["modern_country_crossover"].get(a_norm, 1.0)
             top_title = artist_top_track[a_norm].most_common(1)[0][0] if artist_top_track[a_norm] else ""
             scored_entries.append(
                 {
@@ -1086,7 +1196,7 @@ def build_stations_from_history(
 
 
 def _select_stations_for_count(all_stations: list[StationConfig], num_stations: int) -> list[StationConfig]:
-    """Return all 11 canonical stations when num_stations>=11, or a history-prioritized subset."""
+    """Return all 12 canonical stations when num_stations>=12, or a history-prioritized subset."""
     n = max(2, min(len(all_stations), int(num_stations)))
     if n >= len(all_stations):
         return list(all_stations)
@@ -1102,6 +1212,7 @@ def _select_stations_for_count(all_stations: list[StationConfig], num_stations: 
         "japan_hiphop_street",
         "jpop_citypop_groove",
         "fast_furious_drive",
+        "modern_country_crossover",
     ]
     rank_map = {sid: idx for idx, sid in enumerate(priority_order)}
     ordered = sorted(
@@ -1115,13 +1226,13 @@ def generate_stations_yaml(
     output_path: Path | str = Path("config/stations.yaml"),
     browser_auth_path: Path | str = Path("config/browser.json"),
     takeout_path: Path | str = Path("data/watch-history.json"),
-    num_stations: int = 11,
+    num_stations: int = 12,
     offline: bool = False,
     profile_path: Path | str = DEFAULT_THEORY_PROFILE_PATH,
     reference_time: datetime | None = None,
     calibrate_db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Read available history sources, build weighted 11-station config, and optionally calibrate SQLite MIR profiles."""
+    """Read available history sources, build weighted 12-station config, and optionally calibrate SQLite MIR profiles."""
     records: list[dict[str, Any]] = []
     sources_used: list[str] = []
     warnings: list[str] = []
@@ -1228,7 +1339,7 @@ def generate_stations_yaml(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Auto-generate config/stations.yaml from YouTube / YouTube Music history (11-station Theory DNA)."
+        description="Auto-generate config/stations.yaml from YouTube / YouTube Music history (12-station Theory DNA)."
     )
     parser.add_argument(
         "--output",
@@ -1248,9 +1359,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--stations",
         type=int,
-        default=11,
-        choices=[2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
-        help="Number of stations to generate (2-11, default: 11)",
+        default=12,
+        choices=[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        help="Number of stations to generate (2-12, default: 12)",
     )
     parser.add_argument(
         "--offline",

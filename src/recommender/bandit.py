@@ -125,7 +125,31 @@ DEFAULT_STATION_NEGATIVE_STYLES: dict[str, tuple[str, ...]] = {
     "fast_furious_drive": (
         "salsa", "merengue", "bachata", "cumbia", "mariachi", "chicano oldies", "oldies", "hardstyle", "drill",
     ),
+    "modern_country_crossover": (
+        "classic country", "traditional country", "honky tonk", "bluegrass", "country ballad",
+        "oldies", "gospel", "acoustic lullaby", "slow country", "unplugged ballad",
+    ),
 }
+
+# Modern Country Crossover tuning constants
+MODERN_COUNTRY_NEGATIVE_STYLE_RE = re.compile(
+    r"\b(?:classic\s+country|traditional\s+country|honky\s+tonk|bluegrass|country\s+ballad|"
+    r"oldies|gospel|acoustic\s+lullaby|slow\s+country|unplugged\s+ballad)\b",
+    re.IGNORECASE,
+)
+_MODERN_COUNTRY_EDM_STYLE_RE = re.compile(
+    r"\b(?:avicii|vigiland|pitbull|kesha|ke\$ha|marshmello|diplo|dasha|"
+    r"wake\s+me\s+up|hey\s+brother|timber|friday\s+night|miles\s+on\s+it|austin|"
+    r"country\s*edm|folktronica|4\s*on\s*the\s*floor|house|dance)\b",
+    re.IGNORECASE,
+)
+_MODERN_COUNTRY_TRAP_STYLE_RE = re.compile(
+    r"\b(?:lil\s+nas\s+x|billy\s+ray\s+cyrus|blanco\s+brown|shaboozey|breland|"
+    r"post\s+malone|morgan\s+wallen|bebe\s+rexha|florida\s+georgia\s+line|nelly|"
+    r"old\s+town\s+road|the\s+git\s+up|a\s+bar\s+song|tipsy|my\s+truck|meant\s+to\s+be|cruise|"
+    r"country\s*trap|trailer\s*trap|808|hip\s*hop|rap|trap|banjo)\b",
+    re.IGNORECASE,
+)
 
 # Real-device GOOD/BAD calibration (~100 feedback samples): beatless ballads vs groove+hook winners
 _PURE_BALLAD_META_RE = re.compile(
@@ -160,6 +184,11 @@ STATION_GOOD_AFFINITY_RE: dict[str, re.Pattern[str]] = {
     ),
     "old_school_hiphop": re.compile(
         r"\b(?:fugees|pharoahe\s+monch|raekwon|pharcyde|mobb\s+deep|gang\s+starr|tribe\s+called\s+quest|boom\s+bap)\b",
+        re.IGNORECASE,
+    ),
+    "modern_country_crossover": re.compile(
+        r"\b(?:country\s*edm|country\s*trap|folktronica|stomp\s*(?:&|and)?\s*clap|"
+        r"shaboozey|blanco\s+brown|vigiland|avicii|lil\s+nas\s+x|morgan\s+wallen|kane\s+brown|breland|dasha)\b",
         re.IGNORECASE,
     ),
 }
@@ -278,14 +307,40 @@ def score_fast_furious_bpm(bpm: float | None) -> float:
     return -0.26
 
 
+def score_modern_country_bpm(bpm: float | None) -> float:
+    """Dual BPM sweet-spot adjustment for modern_country_crossover (94-106 trap, 122-136 EDM, 66-70 half-time)."""
+    if bpm is None or bpm <= 0.0:
+        return 0.0
+    val = float(bpm)
+    if 66.0 <= val <= 70.0:
+        eff = val * 2.0
+        return 0.22 if 122.0 <= eff <= 136.0 else 0.10
+    if (94.0 <= val <= 106.0) or (122.0 <= val <= 136.0):
+        return 0.22
+    if (
+        (88.0 <= val < 94.0)
+        or (106.0 < val <= 112.0)
+        or (116.0 <= val < 122.0)
+        or (136.0 < val <= 142.0)
+    ):
+        return 0.06
+    if (80.0 <= val < 88.0) or (112.0 < val < 116.0):
+        return 0.0
+    if val < 80.0:
+        return -0.28
+    return -0.22
+
+
 def score_station_bpm(
     station_id: str,
     bpm: float | None,
     station_config: StationConfig | None = None,
 ) -> float:
-    """Generalized per-station BPM zone fit adjustment (preserves exact fast_furious_drive curve)."""
+    """Generalized per-station BPM zone fit adjustment (preserves exact fast_furious_drive & dual-peak country curves)."""
     if station_id == "fast_furious_drive":
         return score_fast_furious_bpm(bpm)
+    if station_id == "modern_country_crossover":
+        return score_modern_country_bpm(bpm)
     if bpm is None or bpm <= 0.0 or station_config is None or not station_config.bpm_zones:
         return 0.0
     val = float(bpm)
@@ -324,6 +379,30 @@ def classify_fast_furious_style(
     """Classify a fast_furious_drive track/seed as 'latin' or 'street' for 5:5 balancing."""
     text = " ".join([artist or "", title or "", " ".join(tags or []), seed_artist or ""])
     return "latin" if _FAST_FURIOUS_LATIN_STYLE_RE.search(text) else "street"
+
+
+def classify_modern_country_style(
+    artist: str,
+    title: str = "",
+    tags: list[str] | None = None,
+    seed_artist: str | None = None,
+    bpm: float | None = None,
+) -> str:
+    """Classify a modern_country_crossover track/seed as 'edm' or 'trap' for dual-pocket balancing."""
+    text = " ".join([artist or "", title or "", " ".join(tags or []), seed_artist or ""])
+    edm_hit = bool(_MODERN_COUNTRY_EDM_STYLE_RE.search(text))
+    trap_hit = bool(_MODERN_COUNTRY_TRAP_STYLE_RE.search(text))
+    if edm_hit and not trap_hit:
+        return "edm"
+    if trap_hit and not edm_hit:
+        return "trap"
+    if bpm is not None and bpm > 0.0:
+        val = float(bpm)
+        if 118.0 <= val <= 135.0:
+            return "edm"
+        if (88.0 <= val <= 112.0) or (66.0 <= val <= 70.0):
+            return "trap"
+    return "trap" if trap_hit else "edm"
 
 
 def _hash_bucket(text: str, num_buckets: int) -> int:
@@ -1105,10 +1184,17 @@ class ContextualBanditRecommender:
         last_seed: str = recent_seed_list[0] if recent_seed_list else ""
 
         is_ff_drive = self.station_id == "fast_furious_drive"
+        is_mc_cross = self.station_id == "modern_country_crossover"
+        style_balancing_active = is_ff_drive or is_mc_cross
+        style_pair: tuple[str, str] = ("street", "latin") if is_ff_drive else ("edm", "trap")
         style_by_tid: dict[str, str] = {}
-        has_both_ff_styles = False
-        batch_style_counts: dict[str, int] = {"street": 0, "latin": 0}
-        style_cap = max(1, math.ceil(limit / 2.0))
+        has_both_styles = False
+        batch_style_counts: dict[str, int] = {style_pair[0]: 0, style_pair[1]: 0}
+        style_cap = (
+            max(1, math.ceil(limit / 2.0))
+            if is_ff_drive
+            else max(1, math.ceil(limit * 0.6))
+        )
         if is_ff_drive:
             for cand, _ in scored:
                 style_by_tid[cand.track.track_id] = classify_fast_furious_style(
@@ -1118,7 +1204,19 @@ class ContextualBanditRecommender:
                     cand.track.seed_artist,
                 )
             unique_styles = set(style_by_tid.values())
-            has_both_ff_styles = "street" in unique_styles and "latin" in unique_styles
+            has_both_styles = style_pair[0] in unique_styles and style_pair[1] in unique_styles
+        elif is_mc_cross:
+            for cand, _ in scored:
+                eff_bpm = cand.measured_bpm if cand.measured_bpm is not None else cand.track.deezer_bpm
+                style_by_tid[cand.track.track_id] = classify_modern_country_style(
+                    cand.track.artist,
+                    cand.track.title,
+                    cand.track.tags,
+                    cand.track.seed_artist,
+                    bpm=eff_bpm,
+                )
+            unique_styles = set(style_by_tid.values())
+            has_both_styles = style_pair[0] in unique_styles and style_pair[1] in unique_styles
 
         available_seeds = {
             normalize_artist(c.track.seed_artist or "")
@@ -1149,8 +1247,8 @@ class ContextualBanditRecommender:
                 a_norm = normalize_artist(cand.track.artist)
                 if not allow_recent_artist and a_norm in used_artists:
                     continue
-                if is_ff_drive and (preferred_style is not None or enforce_style_cap):
-                    c_style = style_by_tid.get(cand.track.track_id, "street")
+                if style_balancing_active and (preferred_style is not None or enforce_style_cap):
+                    c_style = style_by_tid.get(cand.track.track_id, style_pair[0])
                     if preferred_style is not None and c_style != preferred_style:
                         continue
                     if enforce_style_cap and batch_style_counts.get(c_style, 0) >= style_cap:
@@ -1180,8 +1278,8 @@ class ContextualBanditRecommender:
             if s_norm:
                 used_batch_seeds.add(s_norm)
                 batch_seed_counts[s_norm] = batch_seed_counts.get(s_norm, 0) + 1
-            if is_ff_drive:
-                c_style = style_by_tid.get(best_cand.track.track_id, "street")
+            if style_balancing_active:
+                c_style = style_by_tid.get(best_cand.track.track_id, style_pair[0])
                 batch_style_counts[c_style] = batch_style_counts.get(c_style, 0) + 1
             return best_cand
 
@@ -1201,9 +1299,11 @@ class ContextualBanditRecommender:
             secondary_pool = exploit_pool if is_explore_slot else explore_pool
 
             chosen: RankedCandidate | None = None
-            if is_ff_drive and has_both_ff_styles:
+            if style_balancing_active and has_both_styles:
                 target_style = (
-                    "street" if batch_style_counts["street"] <= batch_style_counts["latin"] else "latin"
+                    style_pair[0]
+                    if batch_style_counts[style_pair[0]] <= batch_style_counts[style_pair[1]]
+                    else style_pair[1]
                 )
                 chosen = _pick_from(
                     primary_pool,

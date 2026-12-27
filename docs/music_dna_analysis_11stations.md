@@ -34,6 +34,7 @@
 | `old_school_hiphop` | 90s オールドスクール | `western_only` | `86-98` | 0.80 | 0.95 | 0.78 | 0.70 | 0.86 | A(生ドラム首振り) > C(質感) > B(ジャズ和声) > D(シーン) |
 | `lofi_jazz_sampling` | チル・Lo-Fi ＆ 元ネタ | `mixed` | `72-94` | 0.96 | 0.83 | 0.92 | 0.66 | 0.70 | B(maj7/哀愁和声) > D(発掘度) > A(後ノリ) > C(音色) |
 | `fast_furious_drive` | ワイスピ・ドライブ | `mixed` | `90-108` | 0.64 | 0.97 | 0.78 | 0.88 | 0.96 | A(1.40x) > C(1.25x) > B(0.95x) > D(0.90x) |
+| `modern_country_crossover` | モダン・カントリー融合 | `western_only` | `94-106`, `122-136` | 0.58 | 0.93 | 0.86 | 0.95 | 0.97 | A(1.35x) > C(1.30x) > B(1.10x) > D(0.90x) |
 
 ---
 
@@ -42,10 +43,11 @@
 | 隣接クラスタ | 明確な差分軸 |
 | :--- | :--- |
 | `edm_dance_party` vs `ukg_bass_bounce` | **4 つ打ちフェス多幸感（120–132 BPM, 高 T1=0.93 / T4=0.91 / C 軸重視）** vs **2-step 裏拍＆跳ねベース（128–140 BPM, 極高 T2=0.97 / `a3_syncopation` 最重 / 抑えめ T4=0.72）**。UKG キーワードは `edm_dance_party` のネガティブ制約でも明示的に減点。 |
+| `edm_dance_party` vs `modern_country_crossover` | **純シンセ4つ打ち（高 T1=0.93）** vs **アコギ・バンジョー・ハーモニカ生楽器リフ×4つ打ち／808 デュアル BPM（94–106 & 122–136 / 68 half-time, 極高 T5=0.97 / T4=0.95 / 抑えめ T1=0.58）**。Avicii の Folktronica 曲・Timber・Vigiland・Old Town Road・The Git Up 系を新局へ集約。 |
 | `us_hiphop_bouncy` vs `old_school_hiphop` vs `fast_furious_drive` | **US バウンス**は遊び心と 808 軽快跳ね（T1=0.55 / T4=0.54 で低め）。**90s オールドスクール**は 86–98 BPM の生ドラム×ジャズ循環ループ（T1=0.80 / B 軸高め）。**ワイスピ・ドライブ**は 90–108 BPM（許容上限 116 BPM）のタイトなデンボウ／ストリートドライブ（T2=0.97 / T5=0.96 / T4=0.88）＋英語ストリート系とクール・ラテン系の **5:5 バランス制御**。 |
 | `japan_hiphop_street` vs `lofi_jazz_sampling` vs `jpop_citypop_groove` | **邦ラップ**は `japanese_only` で声の存在感・現場感（`c4_vocal_band_presence` 高）を重視。**Lo-Fi ＆ 元ネタ**は `mixed` で純インストを許可しつつ、極高 T1=0.96・T3=0.92・低 T5=0.70（ドロップ非依存）へ分離。**シティ＆グルーヴ**は `japanese_only` で T3=0.93（王道進行×V/vi・スラッシュベース）を最重視。 |
 | `pes_passion_groove` vs `parisian_chic_disco` | **PES パッション**は青臭い疾走感と明暗高揚（T4=0.87 / T5=0.90）。**フランスおしゃん**は甘く洒脱な不在トニック＆和声浮遊（T1=0.94 / T3=0.88 / 抑えめ T4=0.72）。 |
-| `melodic_rap_alt` の独立性 | 全 11 局中最高の **T4=0.97（明るいコード×切ない歌唱の明暗対比）** と 130–170 BPM ハーフタイム・ギター／トラップ帯で他ラップ局と明確に分離。 |
+| `melodic_rap_alt` の独立性 | 全 12 局中最高の **T4=0.97（明るいコード×切ない歌唱の明暗対比）** と 130–170 BPM ハーフタイム・ギター／トラップ帯で他ラップ局と明確に分離。 |
 
 ---
 
@@ -66,6 +68,7 @@
 | `old_school_hiphop` | `hyperpop`, `rage trap`, `drill`, `hardstyle`, `dubstep`, `edm`, `big room`, `trance`, `salsa`, `mariachi`, `enka`, `lullaby` |
 | `lofi_jazz_sampling` | `hardstyle`, `dubstep`, `big room`, `edm`, `drill`, `heavy metal`, `death metal`, `screamo`, `gabber`, `happy hardcore`, `riddim` |
 | `fast_furious_drive` | `salsa`, `merengue`, `bachata`, `cumbia`, `mariachi`, `oldies`, `chicano oldies`, `hardstyle`, `drill` |
+| `modern_country_crossover` | `classic country`, `traditional country`, `honky tonk`, `bluegrass`, `country ballad`, `oldies`, `gospel`, `acoustic lullaby`, `slow country`, `unplugged ballad` |
 
 ---
 

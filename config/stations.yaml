@@ -1,5 +1,5 @@
 meta:
-  generated_at: '2026-12-25T13:53:12.701569+00:00'
+  generated_at: '2026-12-27T06:32:12.331405+00:00'
   sources_used:
   - default_seed_fallback
   records_imported: 0
@@ -220,7 +220,6 @@ stations:
   - Eminem & Rihanna - The Monster
   - Iggy Azalea - Fancy
   - Paul Russell - Hallelujah
-  - Blanco Brown - The Git Up
   - Kent Jones - Don't Mind
   - Lil Nas X - HOLIDAY
   - Connor Price - Spinnin
@@ -790,3 +789,71 @@ stations:
   - chicano oldies
   - hardstyle
   - drill
+- station_id: modern_country_crossover
+  name: モダン・カントリー融合
+  seed_tags:
+  - country edm
+  - folktronica
+  - country trap
+  - modern country pop
+  - stomp and clap
+  - country crossover
+  seed_artists:
+  - Pitbull feat. Ke$ha
+  - Avicii
+  - Lil Nas X feat. Billy Ray Cyrus
+  - Vigiland
+  - Blanco Brown
+  - Shaboozey
+  - Post Malone & Morgan Wallen
+  - Marshmello & Kane Brown
+  - Dasha
+  - Bebe Rexha & Florida Georgia Line
+  - Kane Brown
+  - Diplo
+  - Nelly & Florida Georgia Line
+  - Breland
+  max_popularity_views: 500000000
+  exploration_rate: 1.0
+  vibe: アコギ×4つ打ちEDM・808トラップ・最新カントリー融合
+  region_policy: western_only
+  target_theory_vector:
+    T1: 0.58
+    T2: 0.93
+    T3: 0.86
+    T4: 0.95
+    T5: 0.97
+  bpm_zones:
+  - 94-106
+  - 122-136
+  theory_archetypes:
+  - country_edm_folktronica
+  - country_trap_stomp_clap
+  - tresillo_drop
+  spotify_anchor_seeds:
+  - Pitbull feat. Ke$ha - Timber
+  - Lil Nas X feat. Billy Ray Cyrus - Old Town Road
+  - Avicii - Wake Me Up
+  - Blanco Brown - The Git Up
+  - Vigiland - Friday Night
+  - Shaboozey - A Bar Song (Tipsy)
+  - Avicii - Hey Brother
+  - Post Malone & Morgan Wallen - I Had Some Help
+  - Marshmello & Kane Brown - Miles On It
+  - Dasha - Austin
+  - Bebe Rexha & Florida Georgia Line - Meant to Be
+  - Diplo & Morgan Wallen - Heartless
+  - Nelly & Florida Georgia Line - Cruise
+  - Breland - My Truck
+  - Kane Brown - Heaven
+  negative_style_keywords:
+  - classic country
+  - traditional country
+  - honky tonk
+  - bluegrass
+  - country ballad
+  - oldies
+  - gospel
+  - acoustic lullaby
+  - slow country
+  - unplugged ballad

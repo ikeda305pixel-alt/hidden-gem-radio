@@ -229,6 +229,28 @@ class CandidatePoolDigger:
                         j += 1
                 plan = interleaved
 
+        if station.station_id == "modern_country_crossover" and len(plan) >= 2:
+            from src.recommender.bandit import classify_modern_country_style
+
+            edm_rows: list[tuple[str, str, str, str | None]] = []
+            trap_rows: list[tuple[str, str, str, str | None]] = []
+            for row in plan:
+                if classify_modern_country_style(row[0], row[1]) == "trap":
+                    trap_rows.append(row)
+                else:
+                    edm_rows.append(row)
+            if edm_rows and trap_rows:
+                interleaved: list[tuple[str, str, str, str | None]] = []
+                i = j = 0
+                while i < len(edm_rows) or j < len(trap_rows):
+                    if i < len(edm_rows):
+                        interleaved.append(edm_rows[i])
+                        i += 1
+                    if j < len(trap_rows):
+                        interleaved.append(trap_rows[j])
+                        j += 1
+                plan = interleaved
+
         return plan[:max_seeds]
 
     def dig_station(

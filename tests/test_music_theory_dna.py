@@ -38,6 +38,7 @@ def test_music_theory_profile_yaml_defines_6_axes_and_5_exact_stations() -> None
         "old_school_hiphop",
         "lofi_jazz_sampling",
         "fast_furious_drive",
+        "modern_country_crossover",
     ]
 
     by_id = {s.station_id: s for s in stations}
@@ -73,6 +74,9 @@ def test_music_theory_profile_yaml_defines_6_axes_and_5_exact_stations() -> None
     }
     assert by_id["fast_furious_drive"].target_theory_vector == {
         "T1": 0.64, "T2": 0.97, "T3": 0.78, "T4": 0.88, "T5": 0.96,
+    }
+    assert by_id["modern_country_crossover"].target_theory_vector == {
+        "T1": 0.58, "T2": 0.93, "T3": 0.86, "T4": 0.95, "T5": 0.97,
     }
     for st in stations:
         assert st.bpm_zones

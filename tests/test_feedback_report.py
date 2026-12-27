@@ -30,7 +30,7 @@ def test_feedback_report_empty_and_missing_db(tmp_path: Path) -> None:
     assert missing["summary"]["good_count"] == 0
     assert missing["summary"]["bad_count"] == 0
     assert missing["summary"]["hit_rate"] is None
-    assert len(missing["stations"]) == 11
+    assert len(missing["stations"]) == 12
     assert missing["recommendations"]
     md_missing = format_report_markdown(missing)
     assert "全体サマリー" in md_missing
